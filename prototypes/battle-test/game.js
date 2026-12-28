@@ -1,11 +1,11 @@
 {
 const $ = id => document.getElementById(id);
 const NAMES = { ferret: 'Ferret', eagle: 'Eagle', gorilla: 'Gorilla', otter: 'Otter', beam: 'Beam drone', burst: 'Burst drone', ram: 'Ram drone', box: 'Signal box', heater: 'Heater' };
-const GOAL = { break: 'Break the signal box', rescue: 'Rescue the otters', hold: 'Protect the heater' };
+const GOAL = { break: 'Break the signal box', rescue: 'Rescue survivors', hold: 'Survival mode' };
 const AIM = {
   break: () => `Break the box before turn ${RULES.turns.break} ends. More drones keep coming, so beating them does not win.`,
   rescue: () => `Cut every otter loose and get them all to the green row at the bottom before turn ${RULES.turns.rescue} ends.`,
-  hold: () => `Keep the heater working until turn ${RULES.turns.hold} ends. The drones will go for it.`,
+  hold: () => `Protect the heater until turn ${RULES.turns.hold} ends. The drones will go for it.`,
 };
 const K = 'stroke="#0b1a20" stroke-width="3.5" stroke-linejoin="round"';
 const eyes = (x, y, w) => `<path d="M${50 - x - w} ${y - 5}L${50 - x + w} ${y + 1}L${50 - x} ${y + 7}Z M${50 + x + w} ${y - 5}L${50 + x - w} ${y + 1}L${50 + x} ${y + 7}Z" fill="#ffcf33" stroke="#0b1a20" stroke-width="2"/>`;
@@ -86,22 +86,42 @@ function draw() {
   $('goal').textContent = GOAL[s.goal];
   $('turn').textContent = `Turn ${s.turn} of ${RULES.turns[s.goal]}, level ${s.level}`;
   $('end').classList.toggle('glow', !busy && s.status === 'playing' && animals(s).every(a => a.moved && a.acted));
-  const u = pick && byId(s, pick) || null, names = { eagle: 'Lift', gorilla: 'Rubble' };
-  $('skill').textContent = names[pick] || 'No skill';
-  $('skill').disabled = busy || !u || u.acted || !names[pick] || (!mode && !skillTargets(s, u).length);
-  $('skill').ariaPressed = String(mode === 'skill');
+  const u = pick && byId(s, pick);
+  popup(u);
   $('undo').disabled = busy || !history.length; $('end').disabled = $('again').disabled = busy;
   say(u);
+}
+// The skill button floats beside the chosen animal. It sits on the line between two rows,
+// so the middle of every tile under it stays free to tap.
+const SKILL = { eagle: ['Lift', 'Move next to a drone, the ferret or a freed otter to lift it.'], gorilla: ['Rubble', 'There is no clear tile or drone in a straight line from here.'] };
+function popup(u) {
+  const b = $('skill'), on = u && SKILL[u.kind] && !busy && !mode && !lifted && !u.acted && s.status === 'playing';
+  b.hidden = !on; if (!on) { b.dataset.for = ''; return; }
+  const ready = skillTargets(s, u).length > 0, spots = [];
+  for (const side of [1, -1]) for (const line of [u.r, u.r + 1]) {
+    if (side > 0 ? u.c > 3 : u.c < 2) continue;
+    let cost = line === 0 || line === ROWS ? 2 : 0;
+    for (const n of [1, 2]) for (const r of [line - 1, line]) { const x = unitAt(s, r, u.c + side * n); if (x) cost += x.side === 'foe' || x.side === 'box' ? 3 : 1; }
+    spots.push({ side, line, cost });
+  }
+  const p = spots.reduce((m, x) => x.cost < m.cost ? x : m);
+  b.style.top = p.line * 100 / ROWS + '%';
+  b.style.left = p.side > 0 ? (u.c + 1.02) * 100 / COLS + '%' : 'auto';
+  b.style.right = p.side > 0 ? 'auto' : (COLS - u.c + .02) * 100 / COLS + '%';
+  b.className = p.side > 0 ? 'right' : 'left';
+  b.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${u.kind === 'eagle' ? '<path d="M50 4L88 46H64V74H36V46H12Z" fill="#1c1a10"/><path d="M14 90H86" stroke="#1c1a10" stroke-width="12"/>' : '<path d="M14 42L40 12L72 16L92 48L82 86L24 90L6 68Z" fill="#1c1a10"/>'}</svg>${SKILL[u.kind][0]}`;
+  b.ariaDisabled = String(!ready);
+  if (b.dataset.for !== u.id + u.r + u.c) { b.dataset.for = u.id + u.r + u.c; if (!calm.matches) b.animate([{ scale: .4, opacity: 0 }, { scale: 1.08, opacity: 1, offset: .7 }, { scale: 1 }], 160); }
 }
 function say(u, text) {
   let name = '', t = text;
   if (!t) {
-    if (busy) t = busy === 'you' ? '' : 'The drones are acting.';
+    if (busy) t = busy === 'intro' ? AIM[s.goal]() : busy === 'you' ? '' : 'The drones are acting.';
     else if (!u) t = animals(s).every(a => a.moved && a.acted) ? 'Everyone has finished. End the turn.' : shown && s.turn > 1 ? 'Green rings still have a move and an action. Yellow rings have one left.' : AIM[s.goal]();
     else {
       name = NAMES[u.kind];
       if (lifted) t = `Choose where to drop the ${NAMES[byId(s, lifted).kind].toLowerCase()}.`;
-      else if (mode === 'skill') t = u.id === 'eagle' ? 'Choose who to lift.' : 'Choose an empty tile to block, or a drone to hit.';
+      else if (mode === 'skill') t = u.id === 'eagle' ? 'Choose who to lift, or tap the eagle to go back.' : 'Choose a tile to block or a drone to hit, or tap the gorilla to go back.';
       else if (u.acted && u.moved) t = 'Done for this turn.';
       else t = [!u.moved ? 'Tap a blue tile to move.' : 'Moved.', u.acted ? u.kind !== 'otter' && 'Action used.' : strikes(s, u).some(x => x.side === 'net') ? 'Tap the trapped otter to cut its net.' : strikes(s, u).length ? 'Tap a red target to attack.' : useful(u) ? 'Its skill is ready.' : 'Get next to an enemy to attack.'].filter(Boolean).join(' ');
     }
@@ -251,7 +271,7 @@ function tap(r, c) {
       if (pick === 'eagle') { lifted = u.id; return draw(); }
       return doAct({ type: 'rubble', id: pick, r, c });
     }
-    mode = null; if (!u) log.wrong++; if (!u || u.side !== 'you') return draw();
+    mode = null; if (u?.id === pick) return draw(); if (!u) log.wrong++; if (!u || u.side !== 'you') return draw();
   }
   if (u && o.hit.includes(u)) return doAct({ type: 'strike', id: pick, target: u.id });
   if (u?.side === 'you') { pick = pick === u.id ? null : u.id; return draw(); }
@@ -282,7 +302,7 @@ async function endTurn() {
   if (s.status !== 'playing') finish();
 }
 // Buttons and taps are off while an animation runs.
-function lock() { ['skill', 'undo', 'again', 'end'].forEach(i => $(i).disabled = true); tiles.forEach(b => { b.classList.remove('can', 'aim'); b.replaceChildren(); }); }
+function lock() { $('skill').hidden = true; ['undo', 'again', 'end'].forEach(i => $(i).disabled = true); tiles.forEach(b => { b.classList.remove('can', 'aim'); b.replaceChildren(); }); }
 
 // Records: kept on this phone, and shared through the page's database when it is available.
 function record(result) {
@@ -324,7 +344,7 @@ function showRecords() {
     ['Finished fights', full.length, '10'],
     ['Average length', t === null ? 'No data' : clock(t), '3:00 to 5:00'],
     ['Wins after fight 3', pct(later, x => x.result === 'won'), '50% to 80%'],
-    ['Box wins', rate('break'), ''], ['Rescue wins', rate('rescue'), ''], ['Heater wins', rate('hold'), ''],
+    ['Box wins', rate('break'), ''], ['Survivor rescues', rate('rescue'), ''], ['Survival wins', rate('hold'), ''],
     ['Ferret tunnel or back hit', pct(full, x => x.tunnel || x.behind), 'Over 50%'],
     ['Eagle lift', pct(full, x => x.lift), 'Over 50%'],
     ['Gorilla rubble', pct(full, x => x.rubble), 'Over 50%'],
@@ -340,7 +360,12 @@ choose('qHard', v => { if (current) { current.hard = v; save(current); } });
 choose('qMore', v => { if (current) { current.more = v; save(current); } });
 choose('qWho', v => { who = v; store('sbb-who', v); showRecords(); if (!shown) startNext(); });
 
-$('skill').addEventListener('click', () => { shown = 1; mode = mode ? null : 'skill'; lifted = null; draw(); });
+$('skill').addEventListener('click', () => {
+  const u = byId(s, pick); if (!u || busy) return;
+  shown = 1;
+  if (!skillTargets(s, u).length) return say(null, SKILL[u.kind][1]);
+  mode = 'skill'; draw();
+});
 $('undo').addEventListener('click', () => { const h = history.pop(); if (!h) return; const n = log.undos + 1, ms = log.ms, w = log.wrong; s = h.s; log = { ...h.log, undos: n, ms, wrong: w }; pick = mode = lifted = null; draw(); });
 $('end').addEventListener('click', endTurn);
 // The goal changes every fight. The level goes up after a win and down after a loss.
@@ -348,7 +373,46 @@ function startNext() {
   const done = mine().filter(x => x.result !== 'restarted'), prev = done.at(-1);
   const level = prev ? Math.min(5, Math.max(1, (Number(prev.level) || 2) + (prev.result === 'won' ? 1 : -1))) : 2;
   start(GOALS[done.length % GOALS.length], level, Math.floor(Math.random() * 1e9));
+  intro();
 }
+// Shows the goal for one second before a new fight. If a dialog is open, it waits until that closes.
+const INTRO = 1000;
+let introDue = false;
+async function intro() {
+  const box = $('intro'), mine = s;
+  box.replaceChildren(); box.hidden = true;
+  if (document.querySelector('dialog[open]')) { introDue = true; return; }
+  introDue = false; busy = 'intro'; draw();
+  const pic = (k, cls = '') => `<div class="pic ${cls}"><svg viewBox="0 0 100 100">${ART[k]}</svg></div>`;
+  box.innerHTML = `<div class="stage">${{
+    break: pic('box', 'half a') + pic('box', 'half b') + `<div class="pic star">${STAR('#ffcf33')}</div>`,
+    rescue: pic('otter', 'hero') + '<div class="pic"><span class="mesh"></span></div>',
+    hold: '<div class="pic shield"></div>' + pic('heater', 'hero') + pic('beam', 'd1') + pic('burst', 'd2') + pic('ram', 'd3'),
+  }[s.goal]}</div><strong></strong>`;
+  box.querySelector('strong').textContent = GOAL[s.goal];
+  box.hidden = false;
+  if (!calm.matches) {
+    const go = (q, frames, o) => box.querySelectorAll(q).forEach(e => e.animate(frames, { duration: INTRO, fill: 'both', easing: 'ease-out', ...o }));
+    box.animate([{ opacity: 0 }, { opacity: 1, offset: .1 }, { opacity: 1, offset: .88 }, { opacity: 0 }], INTRO);
+    go('strong', [{ transform: 'translateX(-110%) skewX(-14deg)' }, { transform: 'translateX(3%) skewX(-4deg)', offset: .18 }, { transform: 'none', offset: .26 }, { transform: 'none', offset: .86 }, { transform: 'translateX(110%) skewX(-14deg)' }]);
+    if (s.goal === 'break') {
+      for (const [q, x, a] of [['.a', -38, -22], ['.b', 38, 22]]) go(q, [{ transform: 'scale(.3)' }, { transform: 'scale(1)', offset: .2 }, { transform: 'translateX(-4%)', offset: .32 }, { transform: 'translateX(4%)', offset: .4 }, { transform: 'none', offset: .46 }, { transform: `translate(${x}%,6%) rotate(${a}deg)`, offset: .62 }, { transform: `translate(${x * 1.2}%,12%) rotate(${a * 1.2}deg)` }]);
+      go('.star', [{ transform: 'scale(0)', opacity: 1 }, { transform: 'scale(0)', offset: .42 }, { transform: 'scale(1.5)', opacity: 1, offset: .56 }, { transform: 'scale(1.7)', opacity: 0, offset: .75 }, { transform: 'scale(1.7)', opacity: 0 }]);
+    } else if (s.goal === 'rescue') {
+      go('.hero', [{ transform: 'scale(.4)' }, { transform: 'scale(.9)', offset: .2 }, { transform: 'scale(.9) rotate(-6deg)', offset: .32 }, { transform: 'scale(.9) rotate(6deg)', offset: .42 }, { transform: 'scale(1.1) translateY(-22%)', offset: .6 }, { transform: 'scale(1)', offset: .75 }, { transform: 'scale(1)' }]);
+      go('.mesh', [{ transform: 'scale(.4)', opacity: 1 }, { transform: 'scale(1)', offset: .2 }, { transform: 'scale(.94)', opacity: 1, offset: .44 }, { transform: 'scale(1.9) rotate(12deg)', opacity: 0, offset: .66 }, { transform: 'scale(1.9)', opacity: 0 }]);
+    } else {
+      go('.hero', [{ transform: 'scale(.4)' }, { transform: 'scale(1)', offset: .2 }, { transform: 'scale(.92)', offset: .5 }, { transform: 'scale(1.06)', offset: .6 }, { transform: 'scale(1)' }]);
+      go('.shield', [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(.6)', opacity: 0, offset: .42 }, { transform: 'scale(1.75)', opacity: 1, offset: .58 }, { transform: 'scale(1.75)', opacity: .8 }]);
+      for (const [q, x, y] of [['.d1', -1, -.35], ['.d2', 1, -.45], ['.d3', .8, .75]]) go(q, [{ transform: `translate(${x * 260}%,${y * 260}%) scale(.6)` }, { transform: `translate(${x * 78}%,${y * 78}%) scale(.6)`, offset: .52, easing: 'ease-out' }, { transform: `translate(${x * 125}%,${y * 125}%) scale(.6) rotate(${x * 40}deg)`, offset: .72 }, { transform: `translate(${x * 130}%,${y * 130}%) scale(.6) rotate(${x * 45}deg)` }]);
+    }
+  }
+  await pause(INTRO);
+  if (s !== mine) return;
+  box.hidden = true; box.replaceChildren(); busy = false; draw();
+}
+const pause = ms => new Promise(r => setTimeout(r, ms));
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => { if (introDue) intro(); }));
 $('again').addEventListener('click', () => { if (shown && s.status === 'playing') record('restarted'); start(s.goal, s.level, s.seed); });
 $('next').addEventListener('click', () => $('dEnd').close());
 $('dEnd').addEventListener('close', () => startNext());
@@ -359,7 +423,7 @@ $('copy').addEventListener('click', async () => { const b = $('copy'); try { awa
 
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => busy || s.status !== 'playing' ? {} : { s, log, shown });
-const boot = d => { startNext(); if (d?.s?.status === 'playing' && d.s.goal) { s = d.s; log = d.log; shown = d.shown; $('units').replaceChildren(); els = {}; draw(); } else if (!mine().length) $('dHelp').showModal(); };
+const boot = d => { if (!d?.s?.goal && !mine().length) $('dHelp').showModal(); startNext(); if (d?.s?.status === 'playing' && d.s.goal) { s = d.s; log = d.log; shown = d.shown; $('units').replaceChildren(); $('intro').hidden = true; busy = false; introDue = false; els = {}; draw(); } };
 hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
 window.claude?.use?.('db').then(x => {
   if (!x) return; db = x; push();
