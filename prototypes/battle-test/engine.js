@@ -2,62 +2,105 @@
 const ROWS = 8, COLS = 6;
 const DIRS = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // up, right, down, left
 const RULES = {
-  turnLimit: 10, beamRange: 5, maxRubble: 2, boxHp: 5,
-  ferret: { hp: 3, move: 4, hit: 1, side: 1, back: 2, size: 'Small' },
-  eagle: { hp: 4, move: 3, hit: 1, side: 1, back: 1, size: 'Medium' },
-  gorilla: { hp: 6, move: 2, hit: 2, side: 1, back: 1, size: 'Large' },
-  beam: { hp: 6, move: 3, hit: 2 },
-  burst: { hp: 7, move: 2, hit: 2 },
+  version: 2, maxRubble: 2,
+  turns: { break: 7, rescue: 8, hold: 7 },
+  ferret: { hp: 3, move: 4, hit: 1, side: 1, back: 2 },
+  eagle: { hp: 4, move: 3, hit: 1, side: 1, back: 1 },
+  gorilla: { hp: 6, move: 2, hit: 2, side: 1, back: 1 },
+  otter: { hp: 3, move: 3 },
+  beam: { hp: 4, move: 3, hit: 2, range: 5 },
+  burst: { hp: 5, move: 2, hit: 2 },
+  ram: { hp: 3, move: 2, hit: 2, range: 4 },
+  // One entry per level: drones at the start, most at once, turns between arrivals, extra drone health, box and heater health.
+  levels: [
+    { start: 2, cap: 4, every: 2, tough: 0, box: 8, heater: 6 },
+    { start: 3, cap: 5, every: 2, tough: 0, box: 10, heater: 6 },
+    { start: 3, cap: 5, every: 1, tough: 1, box: 11, heater: 5 },
+    { start: 4, cap: 6, every: 1, tough: 1, box: 12, heater: 5 },
+    { start: 4, cap: 7, every: 1, tough: 2, box: 14, heater: 4 },
+  ],
 };
-const WALLS = [[3, 0], [3, 1], [3, 2], [3, 4], [3, 5], [1, 3], [5, 4]];
-const TUNNELS = [[4, 1], [2, 1]];
-const STARTS = [ // beam drone, burst drone
-  [[2, 4], [1, 1]],
-  [[1, 5], [0, 2]],
-  [[2, 2], [1, 0]],
-];
+const GOALS = ['break', 'rescue', 'hold'];
 
 const key = (r, c) => r + ',' + c;
 const inside = (r, c) => r >= 0 && c >= 0 && r < ROWS && c < COLS;
 const dist = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
-const isWall = (r, c) => WALLS.some(w => w[0] === r && w[1] === c);
-const rubbleAt = (s, r, c) => s.rubble.findIndex(x => x[0] === r && x[1] === c);
-const solid = (s, r, c) => isWall(r, c) || rubbleAt(s, r, c) >= 0;
+const same = (p, r, c) => p[0] === r && p[1] === c;
+const isWall = (s, r, c) => s.walls.some(w => same(w, r, c));
+const rubbleAt = (s, r, c) => s.rubble.findIndex(x => same(x, r, c));
+const solid = (s, r, c) => isWall(s, r, c) || rubbleAt(s, r, c) >= 0;
 const unitAt = (s, r, c) => s.units.find(u => u.hp > 0 && u.r === r && u.c === c);
 const byId = (s, id) => s.units.find(u => u.id === id);
 const animals = s => s.units.filter(u => u.side === 'you' && u.hp > 0);
 const drones = s => s.units.filter(u => u.side === 'foe' && u.hp > 0);
 const free = (s, r, c) => inside(r, c) && !solid(s, r, c) && !unitAt(s, r, c);
+function random(s) { s.rng = (Math.imul(s.rng, 1664525) + 1013904223) >>> 0; return ((s.rng >>> 8) % 65536) / 65536; }
+const choice = (s, list) => list[Math.floor(random(s) * list.length)];
 
-function newBattle(start = 0) {
-  const you = (id, r, c) => ({ id, side: 'you', r, c, hp: RULES[id].hp, dir: 0, moved: false, acted: false });
-  const foe = (id, p) => ({ id, side: 'foe', r: p[0], c: p[1], hp: RULES[id].hp, dir: 2 });
-  const s = {
-    start, turn: 1, status: 'playing', rubble: [],
-    units: [you('ferret', 6, 1), you('gorilla', 6, 3), you('eagle', 6, 4),
-      foe('beam', STARTS[start][0]), foe('burst', STARTS[start][1]),
-      { id: 'box', side: 'box', r: 0, c: 0, hp: RULES.boxHp, dir: 2 }],
-  };
-  drones(s).forEach(d => droneMove(s, d));
+// Boards are drawn from a seed, so any fight can be replayed exactly.
+const SHAPES = [[[0, 0]], [[0, 0], [0, 1]], [[0, 0], [1, 0]], [[0, 0], [0, 1], [0, 2]], [[0, 0], [0, 1], [1, 0]], [[0, 0], [0, 1], [1, 1]]];
+function makeBoard(s) {
+  for (let tries = 0; ; tries++) {
+    s.walls = []; s.tunnels = [];
+    const pieces = 4 + Math.floor(random(s) * 2);
+    for (let i = 0; i < pieces; i++) {
+      const shape = choice(s, SHAPES), r = 1 + Math.floor(random(s) * 5), c = Math.floor(random(s) * COLS);
+      for (const [a, b] of shape) if (inside(r + a, c + b) && r + a < 6 && !isWall(s, r + a, c + b)) s.walls.push([r + a, c + b]);
+    }
+    const open = (r, c) => DIRS.filter(d => inside(r + d[0], c + d[1]) && !isWall(s, r + d[0], c + d[1])).length;
+    const pick = (r1, r2, c1, c2, sides) => { const o = []; for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (!isWall(s, r, c) && open(r, c) >= sides) o.push([r, c]); return o.length ? choice(s, o) : null; };
+    const spot = s.goal === 'break' ? pick(1, 2, 1, 4, 4) : s.goal === 'rescue' ? pick(0, 1, 0, 5, 2) : pick(4, 5, 1, 4, 4);
+    const t1 = pick(4, 5, 0, 5, 2), t2 = pick(0, 2, 0, 5, 2);
+    if (!spot || !t1 || !t2 || s.walls.length < 6 || s.walls.length > 10 || [t1, t2].some(t => same(t, ...spot))) continue;
+    // Every open tile must be reachable on foot, without passing the goal piece.
+    const seen = new Set(['7,0']), todo = [[7, 0]];
+    while (todo.length) { const [r, c] = todo.pop(); for (const d of DIRS) { const a = r + d[0], b = c + d[1]; if (inside(a, b) && !isWall(s, a, b) && !seen.has(key(a, b)) && !same(spot, a, b)) { seen.add(key(a, b)); todo.push([a, b]); } } }
+    if (seen.size !== ROWS * COLS - s.walls.length - 1) continue;
+    s.tunnels = [t1, t2];
+    return spot;
+  }
+}
+
+function addDrone(s, r, c) {
+  const kinds = ['beam', 'burst', 'ram'], count = k => drones(s).filter(d => d.kind === k).length;
+  const low = Math.min(...kinds.map(count)), kind = choice(s, kinds.filter(k => count(k) === low));
+  const d = { id: 'd' + ++s.made, kind, side: 'foe', r, c, dir: 2 };
+  d.hp = d.max = RULES[kind].hp + RULES.levels[s.level - 1].tough;
+  s.units.push(d); return d;
+}
+function newBattle(goal = 'break', level = 1, seed = 1) {
+  const s = { goal, level, seed, rng: seed >>> 0, turn: 1, status: 'playing', rubble: [], pad: null, made: 0, units: [] };
+  const spot = makeBoard(s), l = RULES.levels[level - 1];
+  const you = (kind, r, c) => ({ id: kind, kind, side: 'you', r, c, hp: RULES[kind].hp, max: RULES[kind].hp, dir: 0, moved: false, acted: false });
+  const row = [0, 1, 2, 3, 4, 5];
+  for (let i = 5; i > 0; i--) { const j = Math.floor(random(s) * (i + 1)); [row[i], row[j]] = [row[j], row[i]]; }
+  s.units.push(you('ferret', 6, row[0]), you('gorilla', 6, row[1]), you('eagle', 6, row[2]));
+  if (goal === 'break') s.units.push({ id: 'box', kind: 'box', side: 'box', r: spot[0], c: spot[1], hp: l.box, max: l.box, dir: 2 });
+  if (goal === 'rescue') s.units.push({ ...you('otter', ...spot), side: 'net' });
+  if (goal === 'hold') s.units.push({ id: 'heater', kind: 'heater', side: 'home', r: spot[0], c: spot[1], hp: l.heater, max: l.heater, dir: 0 });
+  for (let i = 0; i < l.start; i++) { const p = arrival(s, 2); if (p) addDrone(s, ...p); }
+  aimAll(s);
   return s;
+}
+function arrival(s, lastRow) {
+  const o = [];
+  for (let r = 0; r <= lastRow; r++) for (let c = 0; c < COLS; c++) if (free(s, r, c)) o.push([r, c]);
+  return o.length ? choice(s, o) : null;
 }
 
 // Tiles a unit can end on, with the route to each.
 function reach(s, u) {
-  const flies = u.id === 'eagle', seen = { [key(u.r, u.c)]: [] }, out = {};
+  const flies = u.kind === 'eagle', seen = { [key(u.r, u.c)]: [] }, out = {};
   let edge = [[u.r, u.c]];
-  for (let step = 0; step < RULES[u.id].move; step++) {
+  for (let step = 0; step < RULES[u.kind].move; step++) {
     const next = [];
     for (const [r, c] of edge) {
       const near = DIRS.map(d => [r + d[0], c + d[1]]);
-      if (u.id === 'ferret') {
-        const i = TUNNELS.findIndex(t => t[0] === r && t[1] === c);
-        if (i >= 0) near.push(TUNNELS[1 - i]);
-      }
+      if (u.kind === 'ferret') { const i = s.tunnels.findIndex(t => same(t, r, c)); if (i >= 0) near.push(s.tunnels[1 - i]); }
       for (const [nr, nc] of near) {
         if (!inside(nr, nc) || seen[key(nr, nc)]) continue;
-        const other = unitAt(s, nr, nc), pass = flies || (!solid(s, nr, nc) && (!other || other.side === u.side));
-        if (!pass) continue;
+        const other = unitAt(s, nr, nc);
+        if (!flies && (solid(s, nr, nc) || (other && other.side !== u.side))) continue;
         seen[key(nr, nc)] = [...seen[key(r, c)], [nr, nc]];
         if (free(s, nr, nc)) out[key(nr, nc)] = seen[key(nr, nc)];
         next.push([nr, nc]);
@@ -68,28 +111,25 @@ function reach(s, u) {
   return out;
 }
 
-// Which way the target is hit from: front, side or back of the way it faces.
+// Which way a drone is hit from: front, side or back of the way it faces.
 function angle(a, t) {
-  if (t.side === 'box') return 'front';
+  if (t.side !== 'foe') return 'front';
   const d = DIRS.findIndex(x => t.r + x[0] === a.r && t.c + x[1] === a.c);
   return d === t.dir ? 'front' : d === (t.dir + 2) % 4 ? 'back' : 'side';
 }
-function damage(a, t) {
-  const k = RULES[a.id], g = angle(a, t);
-  return k.hit + (g === 'front' ? 0 : k[g]);
-}
-const strikes = (s, u) => s.units.filter(t => t.hp > 0 && t.side !== 'you' && dist(u, t) === 1);
+function damage(a, t) { const k = RULES[a.kind], g = angle(a, t); return k.hit + (g === 'front' ? 0 : k[g]); }
+// Enemies next to the unit, and a trapped otter it can free.
+const strikes = (s, u) => u.kind === 'otter' ? [] : s.units.filter(t => t.hp > 0 && ['foe', 'box', 'net'].includes(t.side) && dist(u, t) === 1);
 
-// Skill targets. Eagle: neighbours it can lift. Gorilla: tiles or drones in a clear straight line.
 function skillTargets(s, u) {
-  if (u.id === 'eagle') return s.units.filter(t => t.hp > 0 && t !== u && t.side !== 'box' && t.id !== 'gorilla' && dist(u, t) === 1 && drops(s, u, t).length).map(t => [t.r, t.c]);
-  if (u.id !== 'gorilla') return [];
+  if (u.kind === 'eagle') return s.units.filter(t => t.hp > 0 && t !== u && ['foe', 'you'].includes(t.side) && t.kind !== 'gorilla' && dist(u, t) === 1 && drops(s, u, t).length).map(t => [t.r, t.c]);
+  if (u.kind !== 'gorilla') return [];
   const out = [];
   for (const [dr, dc] of DIRS) for (let i = 1; i <= 3; i++) {
     const r = u.r + dr * i, c = u.c + dc * i;
     if (!inside(r, c) || solid(s, r, c)) break;
     const t = unitAt(s, r, c);
-    if (t) { if (t.side !== 'you' && i > 1) out.push([r, c]); break; }
+    if (t) { if (['foe', 'box'].includes(t.side) && i > 1) out.push([r, c]); break; }
     out.push([r, c]);
   }
   return out;
@@ -100,11 +140,15 @@ function drops(s, u, t) {
   return out;
 }
 
-function hurt(s, t, n, log) { t.hp = Math.max(0, t.hp - n); log.push({ type: 'hurt', id: t.id, n, r: t.r, c: t.c, down: !t.hp }); }
+function hurt(s, t, n, log) { t.hp = Math.max(0, t.hp - n); log.push({ type: 'hurt', id: t.id, n, down: !t.hp }); }
 function settle(s) {
-  if (byId(s, 'box').hp <= 0) s.status = 'won-box';
-  else if (!drones(s).length) s.status = 'won-drones';
-  else if (!animals(s).length) s.status = 'lost-team';
+  if (s.status !== 'playing') return;
+  const otter = byId(s, 'otter');
+  if (s.goal === 'break' && byId(s, 'box').hp <= 0) s.status = 'won';
+  else if (s.goal === 'hold' && byId(s, 'heater').hp <= 0) s.status = 'lost-heater';
+  else if (otter && otter.hp <= 0) s.status = 'lost-otter';
+  else if (otter && otter.side === 'you' && otter.r === ROWS - 1) s.status = 'won';
+  else if (!animals(s).some(a => a.kind !== 'otter')) s.status = 'lost-team';
 }
 
 // Player actions change the state and return what happened.
@@ -115,13 +159,13 @@ function act(s, a) {
     let last = [u.r, u.c], tunnel = false;
     for (const p of route) { if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) > 1) tunnel = true; last = p; }
     u.r = a.r; u.c = a.c; u.moved = true;
-    log.push({ type: 'move', id: u.id, route, tunnel });
+    log.push({ type: 'move', id: u.id, tunnel });
   } else {
     u.acted = true;
     if (a.type === 'strike') {
       const t = byId(s, a.target);
-      log.push({ type: 'strike', id: u.id, angle: angle(u, t) });
-      hurt(s, t, damage(u, t), log);
+      if (t.side === 'net') { t.side = 'you'; t.moved = false; t.acted = true; log.push({ type: 'free', id: u.id }); }
+      else { log.push({ type: 'strike', id: u.id, angle: angle(u, t) }); hurt(s, t, damage(u, t), log); }
     } else if (a.type === 'lift') {
       const t = byId(s, a.target); t.r = a.r; t.c = a.c;
       log.push({ type: 'lift', id: u.id, target: t.id });
@@ -138,55 +182,79 @@ function act(s, a) {
 
 // Tiles a drone will hit when the turn ends, from where it stands now.
 function threat(s, d) {
-  if (d.id === 'burst') {
-    const out = [];
-    for (let r = d.r - 1; r <= d.r + 1; r++) for (let c = d.c - 1; c <= d.c + 1; c++) if (inside(r, c) && (r !== d.r || c !== d.c) && !isWall(r, c)) out.push([r, c]);
+  const out = [];
+  if (d.kind === 'burst') {
+    for (let r = d.r - 1; r <= d.r + 1; r++) for (let c = d.c - 1; c <= d.c + 1; c++) if (inside(r, c) && (r !== d.r || c !== d.c) && !isWall(s, r, c)) out.push([r, c]);
     return out;
   }
-  const out = [];
-  for (let i = 1; i <= RULES.beamRange; i++) {
+  for (let i = 1; i <= RULES[d.kind].range; i++) {
     const r = d.r + DIRS[d.dir][0] * i, c = d.c + DIRS[d.dir][1] * i;
-    if (!inside(r, c) || isWall(r, c)) break;
+    if (!inside(r, c) || isWall(s, r, c)) break;
     out.push([r, c]);
     if (rubbleAt(s, r, c) >= 0 || unitAt(s, r, c)) break;
   }
   return out;
 }
+const harms = (d, t) => t.side !== 'net' && !(d.kind === 'burst' && t.side === 'box');
 function fire(s, d) {
   const log = [], tiles = threat(s, d);
-  log.push({ type: 'fire', id: d.id, tiles });
+  log.push({ type: 'fire', id: d.id });
   for (const [r, c] of tiles) {
     const i = rubbleAt(s, r, c), t = unitAt(s, r, c);
     if (i >= 0) s.rubble.splice(i, 1);
-    if (t && !(d.id === 'burst' && t.side === 'box')) hurt(s, t, RULES[d.id].hit, log);
+    if (t && harms(d, t)) hurt(s, t, RULES[d.kind].hit, log);
+    if (d.kind === 'ram') {
+      if (t && t.hp > 0 && ['you', 'foe'].includes(t.side)) { const a = r + DIRS[d.dir][0], b = c + DIRS[d.dir][1]; if (free(s, a, b)) { t.r = a; t.c = b; } }
+      if (free(s, r, c) && i < 0) { d.r = r; d.c = c; }
+    }
   }
   settle(s);
   return log;
 }
-function droneMove(s, d) {
+// Each drone picks the spot and direction that hurts most, sharing targets with the others.
+function droneMove(s, d, planned) {
   const from = [d.r, d.c], spots = [from, ...Object.keys(reach(s, d)).map(k => k.split(',').map(Number))];
-  const box = byId(s, 'box'); let best = null;
+  const focus = byId(s, 'heater') || byId(s, 'box') || byId(s, 'otter'), prey = [...animals(s), ...(s.goal === 'hold' ? [focus] : [])];
+  let best = null;
   for (const [r, c] of spots) {
     d.r = r; d.c = c;
-    const near = Math.min(...animals(s).map(a => dist(a, d)));
-    if (d.id === 'burst' && dist(d, box) > 3) continue;
+    const near = Math.min(...prey.map(a => dist(a, d))), onPad = s.pad && same(s.pad, r, c);
     for (let dir = 0; dir < 4; dir++) {
       d.dir = dir;
-      const hits = threat(s, d).map(p => unitAt(s, p[0], p[1])).filter(Boolean);
-      let v = 0;
-      for (const h of hits) v += h.side === 'you' ? 10 + (h.hp <= RULES[d.id].hit ? 4 : 0) - h.hp * .2 : d.id === 'beam' || h.side === 'foe' ? -12 : 0;
-      if (d.id === 'beam') v += v > 0 ? near * .3 : -near;
-      else v += -dist(d, box) * .5 - near * .1;
-      const a = animals(s).reduce((m, x) => dist(x, d) < dist(m, d) ? x : m);
-      v += ((a.r - d.r) * DIRS[dir][0] + (a.c - d.c) * DIRS[dir][1]) * .01;
+      let v = onPad ? -5 : 0;
+      for (const [a, b] of threat(s, d)) {
+        const h = unitAt(s, a, b); if (!h || !harms(d, h)) continue;
+        const left = h.hp - (planned[h.id] || 0), hit = RULES[d.kind].hit;
+        if (h.side === 'you' || h.side === 'home') v += (left <= 0 ? 2 : 10 + (left <= hit ? 4 : 0)) + (h.kind === 'otter' || h.side === 'home' ? 3 : 0);
+        else v -= 12;
+      }
+      v += v > 5 ? near * .2 : -near;
+      v -= dist(d, focus) * (s.goal === 'break' ? .4 : .1);
       if (!best || v > best.v + 1e-9) best = { v, r, c, dir };
     }
   }
-  if (best) { d.r = best.r; d.c = best.c; d.dir = best.dir; } else { d.r = from[0]; d.c = from[1]; }
+  d.r = best.r; d.c = best.c; d.dir = best.dir;
+  for (const [a, b] of threat(s, d)) { const h = unitAt(s, a, b); if (h && harms(d, h)) planned[h.id] = (planned[h.id] || 0) + RULES[d.kind].hit; }
+}
+function aimAll(s) { const planned = {}; for (const d of drones(s)) droneMove(s, d, planned); }
+
+// After the drones fire: a marked tile brings a new drone, unless something stands on it.
+function arrive(s) {
+  const log = [];
+  if (s.pad) {
+    const t = unitAt(s, ...s.pad), i = rubbleAt(s, ...s.pad);
+    if (t) { if (t.side === 'you') hurt(s, t, 1, log); }
+    else if (i >= 0) s.rubble.splice(i, 1);
+    else log.push({ type: 'arrive', id: addDrone(s, ...s.pad).id });
+    s.pad = null; settle(s);
+  }
+  return log;
 }
 function nextTurn(s) {
-  if (s.turn >= RULES.turnLimit) { s.status = 'lost-time'; return; }
+  if (s.turn >= RULES.turns[s.goal]) { s.status = s.goal === 'hold' ? 'won' : 'lost-time'; return; }
   s.turn++;
-  animals(s).forEach(a => { a.moved = a.acted = false; });
+  animals(s).forEach(a => { a.moved = false; a.acted = a.kind === 'otter'; });
+  const l = RULES.levels[s.level - 1];
+  if (s.turn % l.every === 0 && drones(s).length < l.cap && s.turn < RULES.turns[s.goal]) s.pad = arrival(s, 3);
 }
-if (typeof module !== 'undefined') module.exports = { RULES, newBattle, reach, strikes, skillTargets, drops, act, threat, fire, droneMove, nextTurn, animals, drones, byId, unitAt, dist, damage, solid, free, STARTS };
+if (typeof module !== 'undefined') module.exports = { RULES, GOALS, ROWS, COLS, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };
