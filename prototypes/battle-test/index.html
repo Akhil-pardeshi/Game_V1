@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Signal box battle</title>
-<meta name="claude:search" content="A turn-based tactics battle on a 6 by 8 grid, made for a phone held upright. The player moves a ferret, an eagle and a gorilla against drones whose next attacks are always shown. Each fight has a new board and one of three goals: break a signal box, rescue an otter, or protect a heater. Pale ice board on deep teal with simple animal tokens. It records each fight for playtesting.">
+<meta name="claude:search" content="A turn-based tactics battle on a 6 by 8 grid, made for a phone held upright. The player moves a ferret, an eagle and a gorilla against drones whose next attacks are always shown. Each fight has a new board and one of three goals: break a signal box, rescue trapped otters, or protect a heater. Pale ice board on deep teal with simple animal tokens. It records each fight for playtesting.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@500;600&display=swap">
 <style>
@@ -33,7 +33,16 @@ button[aria-pressed=true]{background:var(--go);box-shadow:inset 0 0 0 2px var(--
 .can i{position:absolute;inset:36%;border-radius:50%;background:var(--go);z-index:1}
 .aim{box-shadow:inset 0 0 0 4px #8a3bd1}
 .aim i{position:absolute;inset:36%;border-radius:50%;background:#8a3bd1;z-index:1}
-#units{position:absolute;inset:0;pointer-events:none}
+.fx{position:absolute;left:0;top:0;width:16.6667%;height:12.5%;display:grid;place-items:center;will-change:transform}
+.fx svg{width:100%;height:100%}
+#units,#fx{position:absolute;inset:0;pointer-events:none}
+.num{font:700 34px/1 "Barlow Condensed",sans-serif;color:#fff;-webkit-text-stroke:5px #0b1a20;paint-order:stroke fill}
+.tail i{position:absolute;border-radius:50%;background:#7a4526;border:3px solid var(--line)}
+.ring{border-radius:50%;background:radial-gradient(#fff6df 10%,#ffb52e 35%,#e5432d 62%,#e5432d00 72%)}
+.beam i{position:absolute;inset:36% 0;background:linear-gradient(#e5432d,#fff6df 35% 65%,#e5432d)}
+.beam.up i{inset:0 36%;background:linear-gradient(90deg,#e5432d,#fff6df 35% 65%,#e5432d)}
+.unit.top{z-index:5}
+.tag.cuts{background:#33505a}
 .unit{position:absolute;left:0;top:0;width:16.6667%;height:12.5%;transition:transform .22s ease-out,opacity .3s}
 .unit svg{position:absolute;left:8%;top:1%;width:84%;height:84%;overflow:visible}
 .unit.you::before{content:"";position:absolute;inset:3%;border-radius:50%;border:4px solid #12a150;background:#12a15040}
@@ -43,7 +52,7 @@ button[aria-pressed=true]{background:var(--go);box-shadow:inset 0 0 0 2px var(--
 .unit.pick::before{outline:4px solid var(--line);outline-offset:0;background:#fff}
 .ok{position:absolute;left:0;top:0;width:34%;aspect-ratio:1;border-radius:50%;background:#4d5c60;border:2px solid #fff;z-index:2}
 .ok::after{content:"";position:absolute;left:34%;top:12%;width:28%;height:55%;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
-.net{position:absolute;inset:4% 8% 14%;border:3px solid var(--line);border-radius:8px;background:repeating-linear-gradient(45deg,#0b1a20 0 2px,#0000 2px 10px),repeating-linear-gradient(-45deg,#0b1a20 0 2px,#0000 2px 10px)}
+.mesh{position:absolute;inset:4% 8% 14%;border:3px solid var(--line);border-radius:8px;background:repeating-linear-gradient(45deg,#0b1a20 0 2px,#0000 2px 10px),repeating-linear-gradient(-45deg,#0b1a20 0 2px,#0000 2px 10px)}
 .exit{background:#9fd8ae}.exit.odd{background:#8fcb9f}
 .pad::before{content:"";position:absolute;inset:14%;border:4px dashed var(--foe);border-radius:50%}
 #end.glow{box-shadow:0 0 0 4px #fff}
@@ -69,13 +78,14 @@ small{font-size:14px;color:var(--soft)}
 </style></head><body>
 <main id="app">
 <header><h1><span id="goal"></span><span id="turn"></span></h1><button id="help">Rules</button><button id="recs">Records</button></header>
-<div id="board" role="group" aria-label="Battle board"><div id="tiles"></div><div id="units"></div></div>
+<div id="board" role="group" aria-label="Battle board"><div id="tiles"></div><div id="units"></div><div id="fx"></div></div>
 <p id="say" aria-live="polite"></p>
 <div class="row"><button id="skill" aria-pressed="false">No skill</button><button id="undo">Undo</button><button id="again">Restart</button><button id="end" class="main">End turn</button></div>
 </main>
 <dialog id="dHelp"><h2>How to play</h2>
-<p>Each fight has a new board and one of three goals: break the signal box, rescue the otter, or protect the heater. Win and the next fight gets harder.</p>
-<ul><li>Each animal gets one move and one action per turn, in any order.</li>
+<p>Each fight has a new board and one of three goals: break the signal box, rescue the otters, or protect the heater. Win and the next fight gets harder.</p>
+<ul><li>Each animal gets one move and one action per turn, in any order. Every fight lasts up to 10 turns.</li>
+<li>To free an otter, stand next to it and tap it. A number on the net is how many cuts it still needs.</li>
 <li><b>Ring colors:</b> green has a move and an action left, yellow has one left, grey with a tick is finished.</li>
 <li>Red stripes show what the drones will hit when you end the turn. Move away, block the shot, or lift the drone so it hits something else.</li>
 <li>A dashed red circle shows where a drone lands next. Stand on it to stop it, for 1 damage, or cover it with rubble.</li>

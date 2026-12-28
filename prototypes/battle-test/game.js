@@ -1,10 +1,10 @@
 {
 const $ = id => document.getElementById(id);
 const NAMES = { ferret: 'Ferret', eagle: 'Eagle', gorilla: 'Gorilla', otter: 'Otter', beam: 'Beam drone', burst: 'Burst drone', ram: 'Ram drone', box: 'Signal box', heater: 'Heater' };
-const GOAL = { break: 'Break the signal box', rescue: 'Rescue the otter', hold: 'Protect the heater' };
+const GOAL = { break: 'Break the signal box', rescue: 'Rescue the otters', hold: 'Protect the heater' };
 const AIM = {
   break: () => `Break the box before turn ${RULES.turns.break} ends. More drones keep coming, so beating them does not win.`,
-  rescue: () => `Cut the otter loose, then get it to the green row at the bottom before turn ${RULES.turns.rescue} ends.`,
+  rescue: () => `Cut every otter loose and get them all to the green row at the bottom before turn ${RULES.turns.rescue} ends.`,
   hold: () => `Keep the heater working until turn ${RULES.turns.hold} ends. The drones will go for it.`,
 };
 const K = 'stroke="#0b1a20" stroke-width="3.5" stroke-linejoin="round"';
@@ -74,19 +74,19 @@ function draw() {
   });
   for (const u of s.units) {
     const d = element(u), t = o.hit.includes(u), n = t ? (u.side === 'net' ? 0 : damage(byId(s, pick), u)) : ['you', 'home'].includes(u.side) && u.hp > 0 ? danger[u.r + ',' + u.c] : 0;
-    d.className = 'unit ' + u.side + (u.id === pick ? ' pick' : '') + (t ? ' target' : '') + (u.hp <= 0 ? ' down' : '') + (u.side === 'you' ? left(u) : '');
-    d.style.transform = `translate(${u.c * 100}%,${u.r * 100}%)`;
+    d.className = 'unit ' + (u.side === 'net' ? 'trapped' : u.side) + (u.id === pick ? ' pick' : '') + (t ? ' target' : '') + (u.hp <= 0 || u.side === 'safe' ? ' down' : '') + (u.side === 'you' ? left(u) : '');
+    d.style.transform = at(u.side === 'safe' ? [ROWS - 1, u.exit] : [u.r, u.c]);
     d.querySelector('.hp').innerHTML = Array.from({ length: u.max }, (_, i) => `<s class="${i < u.hp ? 'on' : ''}"></s>`).join('');
-    d.querySelectorAll('.tag,.face,.net,.ok').forEach(x => x.remove());
+    d.querySelectorAll('.tag,.face,.mesh,.ok').forEach(x => x.remove());
     if (n) d.insertAdjacentHTML('beforeend', `<span class="tag">−${n}</span>`);
-    if (u.side === 'net') d.insertAdjacentHTML('beforeend', '<span class="net"></span>');
+    if (u.side === 'net') d.insertAdjacentHTML('beforeend', `<span class="mesh"></span>${u.net > 1 ? `<span class="tag cuts">${u.net}</span>` : ''}`);
     if (u.side === 'you' && u.moved && u.acted) d.insertAdjacentHTML('beforeend', '<span class="ok"></span>');
     if (u.side === 'foe') d.insertAdjacentHTML('beforeend', `<span class="face" style="transform:rotate(${u.dir * 90}deg)"></span>`);
   }
   $('goal').textContent = GOAL[s.goal];
   $('turn').textContent = `Turn ${s.turn} of ${RULES.turns[s.goal]}, level ${s.level}`;
   $('end').classList.toggle('glow', !busy && s.status === 'playing' && animals(s).every(a => a.moved && a.acted));
-  const u = pick && byId(s, pick), names = { eagle: 'Lift', gorilla: 'Rubble' };
+  const u = pick && byId(s, pick) || null, names = { eagle: 'Lift', gorilla: 'Rubble' };
   $('skill').textContent = names[pick] || 'No skill';
   $('skill').disabled = busy || !u || u.acted || !names[pick] || (!mode && !skillTargets(s, u).length);
   $('skill').ariaPressed = String(mode === 'skill');
@@ -96,36 +96,147 @@ function draw() {
 function say(u, text) {
   let name = '', t = text;
   if (!t) {
-    if (busy) t = 'The drones are acting.';
+    if (busy) t = busy === 'you' ? '' : 'The drones are acting.';
     else if (!u) t = animals(s).every(a => a.moved && a.acted) ? 'Everyone has finished. End the turn.' : shown && s.turn > 1 ? 'Green rings still have a move and an action. Yellow rings have one left.' : AIM[s.goal]();
     else {
       name = NAMES[u.kind];
       if (lifted) t = `Choose where to drop the ${NAMES[byId(s, lifted).kind].toLowerCase()}.`;
       else if (mode === 'skill') t = u.id === 'eagle' ? 'Choose who to lift.' : 'Choose an empty tile to block, or a drone to hit.';
       else if (u.acted && u.moved) t = 'Done for this turn.';
-      else t = [!u.moved ? 'Tap a blue tile to move.' : 'Moved.', u.acted ? u.kind !== 'otter' && 'Action used.' : strikes(s, u).some(x => x.side === 'net') ? 'Tap the otter to cut it loose.' : strikes(s, u).length ? 'Tap a red target to attack.' : useful(u) ? 'Its skill is ready.' : 'Get next to an enemy to attack.'].filter(Boolean).join(' ');
+      else t = [!u.moved ? 'Tap a blue tile to move.' : 'Moved.', u.acted ? u.kind !== 'otter' && 'Action used.' : strikes(s, u).some(x => x.side === 'net') ? 'Tap the trapped otter to cut its net.' : strikes(s, u).length ? 'Tap a red target to attack.' : useful(u) ? 'Its skill is ready.' : 'Get next to an enemy to attack.'].filter(Boolean).join(' ');
     }
   }
   $('say').textContent = '';
   if (name) { const b = document.createElement('b'); b.textContent = name + '  '; $('say').append(b); }
   $('say').append(t);
 }
-function doAct(a) {
+async function doAct(a) {
   history.push(clone({ s, log }));
-  const u = byId(s, a.id), out = act(s, a);
+  const mine = s, u = byId(s, a.id), out = act(s, a);
   for (const e of out) {
     if (e.type === 'move' && e.tunnel) log.tunnel++;
     if (e.type === 'strike') { log.strikes++; if (e.angle === 'back' && u.id === 'ferret') log.behind++; }
-    if (e.type === 'free') log.freed = s.turn;
+    if (e.type === 'cut' && e.open) log.freed = s.turn;
     if (e.type === 'lift') log.lift++;
     if (e.type === 'rubble') log.rubble++;
   }
   mode = lifted = null; if (u.moved && u.acted) pick = null;
-  draw(); shake(out);
+  busy = 'you'; lock();
+  await play(out);
+  if (s !== mine) return;
+  busy = false; draw();
   if (s.status !== 'playing') finish();
 }
-function shake(out) {
-  for (const e of out) if (e.type === 'hurt' && els[e.id]) { const d = els[e.id]; d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake'); }
+
+// Animations. The rules have already changed the state; these show how it got there.
+// draw() runs at the moment of impact, so health and positions change when the hit lands.
+const TIME = 500;
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+const at = (p, more = '') => `translate(${p[1] * 100}%,${p[0] * 100}%) ${more}`;
+const run = (el, frames, o = {}) => calm.matches ? Promise.resolve() : el.animate(frames, { duration: TIME, easing: 'ease-in-out', ...o }).finished.catch(() => {});
+function puff(cls, p, frames, o = {}, html = '') { // a short-lived drawing on one tile
+  if (calm.matches) return Promise.resolve();
+  const d = document.createElement('div');
+  d.className = 'fx ' + cls; d.innerHTML = html; d.style.transform = at(p);
+  if (cls === 'tail') $('units').prepend(d); else $('fx').append(d);
+  return run(d, frames, { fill: 'both', ...o }).then(() => d.remove());
+}
+const pop = (cls, p, from, to, o, html) => puff(cls, p, [{ transform: at(p, `scale(${from})`), opacity: 1 }, { transform: at(p, `scale(${to})`), opacity: 1, offset: .6 }, { transform: at(p, `scale(${to * 1.1})`), opacity: 0 }], o, html);
+const dust = p => pop('dust', p, .3, 1.1, { duration: 300 }, '<svg viewBox="0 0 100 100"><path d="M20 66a16 16 0 1 1 12-28a20 20 0 0 1 38 2a16 16 0 1 1 8 30Z" fill="#f4efe2" stroke="#0b1a20" stroke-width="3"/></svg>');
+const STAR = c => `<svg viewBox="0 0 100 100"><path d="M50 0L61 30L90 12L75 42L100 54L72 62L82 94L53 74L32 100L32 70L0 74L24 52L4 24L36 32Z" fill="${c}" stroke="#0b1a20" stroke-width="4" stroke-linejoin="round"/><path d="M50 26L56 44L74 46L58 56L62 74L48 62L32 70L38 54L24 42L43 43Z" fill="#fff6df"/></svg>`;
+const CLAWS = '<svg viewBox="0 0 100 100"><path d="M14 8Q38 44 30 94Q24 50 14 8ZM42 4Q66 44 58 98Q52 50 42 4ZM70 8Q92 44 84 92Q80 50 70 8Z" fill="#fff" stroke="#0b1a20" stroke-width="3"/></svg>';
+const BITE = '<svg viewBox="0 0 100 100"><path d="M6 10L20 40L32 14L44 44L56 14L68 44L80 14L94 40L94 6H6ZM6 90L20 62L32 86L44 58L56 86L68 58L80 86L94 62V94H6Z" fill="#fff" stroke="#0b1a20" stroke-width="3"/></svg>';
+const ROCK = '<svg viewBox="0 0 100 100"><path d="M14 42L40 12L72 16L92 48L82 86L24 90L6 68Z" fill="#8a7a68" stroke="#0b1a20" stroke-width="5"/><path d="M72 16L92 48L82 86L58 88L66 50Z" fill="#6b5d4e"/></svg>';
+const later = (ms, f) => wait2(ms).then(f);
+const wait2 = ms => new Promise(r => setTimeout(r, calm.matches ? 0 : ms));
+
+function impact(out) { // health drops, damage numbers rise, beaten units burst
+  draw();
+  const jobs = [];
+  for (const e of out) if (e.type === 'hurt') {
+    const u = byId(s, e.id), p = [u.r, u.c], d = els[e.id];
+    d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake');
+    puff('num', p, [{ transform: at(p), opacity: 1 }, { transform: at([p[0] - .7, p[1]]), opacity: 1, offset: .7 }, { transform: at([p[0] - .8, p[1]]), opacity: 0 }], { duration: 600 }, `−${e.n}`); // floats on without holding up play
+    if (e.down) jobs.push(pop('', p, .4, 1.3, { duration: 280 }, STAR('#ffb52e')));
+  }
+  return Promise.all(jobs);
+}
+// Moves along a route. The ferret shrinks into one tunnel mouth and comes out of the other, with its body trailing behind.
+function travel(u, route, ms) {
+  const el = element(u), frames = [];
+  route.forEach((p, i) => {
+    const prev = route[i - 1], hop = prev && Math.abs(p[0] - prev[0]) + Math.abs(p[1] - prev[1]) > 1;
+    if (hop) frames.push({ transform: at(prev, 'scale(.1)') }, { transform: at(p, 'scale(.1)') });
+    frames.push({ transform: at(p, 'scale(1)') });
+  });
+  const o = { duration: ms, easing: 'linear' }, jobs = [run(el, frames, o)];
+  if (u.kind === 'ferret' && route.length > 1) for (let i = 1; i <= 4; i++) jobs.push(puff('tail', route[0], frames, { ...o, delay: i * 28, duration: ms - 28 * i }, `<i style="inset:${26 + i * 3}%"></i>`));
+  return Promise.all(jobs);
+}
+async function play(out) {
+  const e = out[0], u = byId(s, e.id), el = element(u), here = [u.r, u.c];
+  if (e.type === 'move') {
+    const end = u.side === 'safe' ? e.route.at(-1) : here;
+    el.style.transform = at(end);
+    await travel(u, e.route, e.tunnel ? TIME : Math.min(TIME, 130 * (e.route.length - 1)));
+    draw();
+  } else if (e.type === 'strike' || e.type === 'cut') {
+    const t = byId(s, e.target), p = [t.r, t.c], hit = [here[0] + (p[0] - here[0]) * .55, here[1] + (p[1] - here[1]) * .55], back = [here[0] - (p[0] - here[0]) * .2, here[1] - (p[1] - here[1]) * .2];
+    const big = u.kind === 'gorilla' ? 1.2 : 1;
+    el.classList.add('top');
+    const lunge = run(el, [{ transform: at(here) }, { transform: at(back, `scale(${big})`), offset: .25 }, { transform: at(hit, `scale(${big})`), offset: .45 }, { transform: at(hit, `scale(${big})`), offset: .6 }, { transform: at(here) }]);
+    const land = later(TIME * .43, () => Promise.all([impact(out), pop('', p, .5, u.kind === 'gorilla' ? 1.35 : 1, { duration: 280 }, u.kind === 'gorilla' ? STAR('#ffcf33') : u.kind === 'eagle' ? CLAWS : BITE)]));
+    await Promise.all([lunge, land]); el.classList.remove('top');
+  } else if (e.type === 'lift') {
+    const t = byId(s, e.target), te = element(t), over = p => [p[0] - .32, p[1]], mid = [(e.from[0] + e.to[0]) / 2 - .7, (e.from[1] + e.to[1]) / 2];
+    el.classList.add('top');
+    te.style.transform = at(e.to);
+    await Promise.all([
+      run(el, [{ transform: at(here) }, { transform: at(over(e.from), 'scale(1.25)'), offset: .25 }, { transform: at([mid[0] - .32, mid[1]], 'scale(1.4)'), offset: .5 }, { transform: at(over(e.to), 'scale(1.25)'), offset: .75 }, { transform: at(here) }], { easing: 'linear' }),
+      run(te, [{ transform: at(e.from) }, { transform: at(e.from), offset: .25 }, { transform: at(mid, 'scale(1.12)'), offset: .5 }, { transform: at(e.to), offset: .75 }, { transform: at(e.to) }], { easing: 'linear' }),
+      later(TIME * .75, () => dust(e.to)),
+    ]);
+    el.classList.remove('top'); draw();
+  } else if (e.type === 'rubble') {
+    const mid = [(here[0] + e.to[0]) / 2 - 1.1, (here[1] + e.to[1]) / 2];
+    await Promise.all([
+      run(el, [{ transform: at(here) }, { transform: at(here, 'scale(1.18) rotate(-10deg)'), offset: .25 }, { transform: at(here, 'scale(.95) rotate(8deg)'), offset: .45 }, { transform: at(here) }]),
+      puff('', here, [{ transform: at([here[0] - .5, here[1]], 'scale(.4)') }, { transform: at([here[0] - .6, here[1]], 'scale(.8)'), offset: .25 }, { transform: at(mid, 'scale(1) rotate(200deg)'), offset: .6 }, { transform: at(e.to, 'scale(.8) rotate(360deg)') }], { easing: 'linear', duration: TIME * .85 }, ROCK),
+      later(TIME * .85, () => Promise.all([impact(out), dust(e.to)])),
+    ]);
+  } else if (e.type === 'fire') await playShot(e, out, el);
+}
+async function playShot(e, out, el) {
+  const end = e.tiles.at(-1), from = e.from;
+  el.classList.add('top');
+  if (e.kind === 'burst') {
+    await Promise.all([
+      run(el, [{ transform: at(from) }, { transform: at(from, 'scale(.7)'), offset: .3 }, { transform: at(from, 'scale(1.35)'), offset: .5 }, { transform: at(from) }]),
+      later(TIME * .35, () => Promise.all([impact(out), puff('ring', from, [{ transform: at(from, 'scale(.3)'), opacity: 1 }, { transform: at(from, 'scale(3)'), opacity: .9, offset: .6 }, { transform: at(from, 'scale(3.2)'), opacity: 0 }], { duration: TIME * .65, easing: 'ease-out' }), ...e.tiles.map((p, i) => pop('', p, .2, .85, { duration: TIME * .55, delay: i * 10 }, STAR(i % 2 ? '#ff8a1f' : '#e5432d')))])),
+    ]);
+  } else if (!end) await run(el, [{ transform: at(from) }, { transform: at(from, 'scale(1.2)') }, { transform: at(from) }]);
+  else if (e.kind === 'beam') {
+    const dr = Math.sign(end[0] - from[0]), dc = Math.sign(end[1] - from[1]), n = Math.abs(end[0] - from[0]) + Math.abs(end[1] - from[1]);
+    // The beam is a bar of one tile, stretched along its line from the drone.
+    const bar = k => at([from[0] + dr * (.5 + k / 2), from[1] + dc * (.5 + k / 2)], dr ? `scale(1,${k})` : `scale(${k},1)`);
+    await Promise.all([
+      run(el, [{ transform: at(from) }, { transform: at([from[0] - dr * .15, from[1] - dc * .15], 'scale(1.15)'), offset: .35 }, { transform: at(from) }]),
+      puff(dr ? 'beam up' : 'beam', from, [{ transform: bar(.05), opacity: 0 }, { transform: bar(.05), opacity: 1, offset: .25 }, { transform: bar(n - .4), opacity: 1, offset: .5 }, { transform: bar(n - .4), opacity: 1, offset: .8 }, { transform: bar(n - .4), opacity: 0 }], { easing: 'linear' }, '<i></i>'),
+      later(TIME * .5, () => Promise.all([impact(out), pop('', end, .3, .9, { duration: TIME * .5 }, STAR('#e5432d'))])),
+    ]);
+  } else {
+    const d = byId(s, e.id), stop = [d.r, d.c], dr = Math.sign(end[0] - from[0]), dc = Math.sign(end[1] - from[1]), hit = stop[0] === end[0] && stop[1] === end[1] ? stop : [end[0] - dr * .55, end[1] - dc * .55];
+    await Promise.all([
+      run(el, [{ transform: at(from) }, { transform: at([from[0] - dr * .3, from[1] - dc * .3]), offset: .25 }, { transform: at(hit, 'scale(1.1)'), offset: .55 }, { transform: at(stop) }], { easing: 'ease-in' }),
+      later(TIME * .55, () => {
+        const jobs = [impact(out)];
+        if (e.push) jobs.push(run(els[e.push.id], [{ transform: at(e.push.from) }, { transform: at(e.push.to) }], { duration: 200, easing: 'ease-out' }));
+        if (out.length > 1) jobs.push(pop('', end, .3, 1, { duration: 280 }, STAR('#ffcf33')));
+        return Promise.all(jobs);
+      }),
+    ]);
+  }
+  el.classList.remove('top');
 }
 function tap(r, c) {
   if (busy || s.status !== 'playing') return;
@@ -145,7 +256,7 @@ function tap(r, c) {
   if (u && o.hit.includes(u)) return doAct({ type: 'strike', id: pick, target: u.id });
   if (u?.side === 'you') { pick = pick === u.id ? null : u.id; return draw(); }
   if (o.move[r + ',' + c]) return doAct({ type: 'move', id: pick, r, c });
-  if (u) return say(null, `${NAMES[u.kind]}: ${u.hp} health. ` + ({ box: 'Break it to win.', heater: 'Keep it working.', otter: 'Get an animal next to it to cut it loose.', beam: 'Shoots in a line and hits the first thing in the way.', burst: 'Hits every tile around it.', ram: 'Charges in a line and pushes what it hits.' })[u.kind]);
+  if (u) return say(null, `${NAMES[u.kind]}: ${u.hp} health. ` + ({ box: 'Break it to win.', heater: 'Keep it working.', otter: u.side === 'net' ? `Its net needs ${u.net} cut${u.net > 1 ? 's' : ''} from animals next to it.` : 'Get it to the green row.', beam: 'Shoots in a line and hits the first thing in the way.', burst: 'Hits every tile around it.', ram: 'Charges in a line and pushes what it hits.' })[u.kind]);
   if (s.pad && same(s.pad, r, c) && !pick) return say(null, 'A drone lands here after this turn. Stand on it to stop it, for 1 damage, or cover it with rubble.');
   if (pick) { log.wrong++; draw(); }
 }
@@ -155,15 +266,23 @@ async function endTurn() {
   const mine = s;
   for (const d of drones(s)) {
     if (d.hp <= 0 || s.status !== 'playing') continue;
-    const out = fire(s, d); draw(); shake(out); await wait(550);
+    await play(fire(s, d)); await wait(80);
     if (s !== mine) return;
   }
-  if (s.status === 'playing') { const out = arrive(s); if (out.length) { draw(); shake(out); await wait(350); if (s !== mine) return; } }
+  if (s.status === 'playing') { const out = arrive(s);
+    if (out.length) {
+      const e = out[0], u = byId(s, e.id), p = [u.r, u.c], hits = impact(out);
+      if (e.type === 'arrive') await Promise.all([run(els[e.id], [{ transform: at([p[0] - 2, p[1]], 'scale(1.7)'), opacity: 0 }, { transform: at(p), opacity: 1, offset: .7 }, { transform: at(p) }]), later(TIME * .65, () => dust(p))]);
+      await hits; if (s !== mine) return;
+    }
+   }
   if (s.status === 'playing') nextTurn(s);
   if (s.status === 'playing') { aimAll(s); draw(); await wait(300); if (s !== mine) return; }
   busy = false; draw();
   if (s.status !== 'playing') finish();
 }
+// Buttons and taps are off while an animation runs.
+function lock() { ['skill', 'undo', 'again', 'end'].forEach(i => $(i).disabled = true); tiles.forEach(b => { b.classList.remove('can', 'aim'); b.replaceChildren(); }); }
 
 // Records: kept on this phone, and shared through the page's database when it is available.
 function record(result) {
@@ -188,7 +307,7 @@ function finish() {
   const won = s.status === 'won';
   $('endT').textContent = won ? 'You won' : 'You lost';
   const next = Math.min(5, Math.max(1, s.level + (won ? 1 : -1)));
-  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'The otter is safe.', hold: 'The heater is still running.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'The otter had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}. The next fight is level ${next}.`;
+  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'Every otter is safe.', hold: 'The heater is still running.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'An otter had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}. The next fight is level ${next}.`;
   document.querySelectorAll('#qHard button,#qMore button').forEach(b => b.ariaPressed = 'false');
   setTimeout(() => { if (s.status !== 'playing' && !$('dEnd').open) $('dEnd').showModal(); }, 500);
 }

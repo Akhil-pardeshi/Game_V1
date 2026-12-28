@@ -2,8 +2,8 @@
 const ROWS = 8, COLS = 6;
 const DIRS = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // up, right, down, left
 const RULES = {
-  version: 2, maxRubble: 2,
-  turns: { break: 7, rescue: 8, hold: 7 },
+  version: 3, maxRubble: 2,
+  turns: { break: 10, rescue: 10, hold: 10 },
   ferret: { hp: 3, move: 4, hit: 1, side: 1, back: 2 },
   eagle: { hp: 4, move: 3, hit: 1, side: 1, back: 1 },
   gorilla: { hp: 6, move: 2, hit: 2, side: 1, back: 1 },
@@ -11,13 +11,14 @@ const RULES = {
   beam: { hp: 4, move: 3, hit: 2, range: 5 },
   burst: { hp: 5, move: 2, hit: 2 },
   ram: { hp: 3, move: 2, hit: 2, range: 4 },
-  // One entry per level: drones at the start, most at once, turns between arrivals, extra drone health, box and heater health.
+  // One entry per level: drones at the start, most at once, turns between arrivals, extra drone health,
+  // box and heater health, trapped otters, and cuts needed to open each net.
   levels: [
-    { start: 2, cap: 4, every: 2, tough: 0, box: 8, heater: 6 },
-    { start: 3, cap: 5, every: 2, tough: 0, box: 10, heater: 6 },
-    { start: 3, cap: 5, every: 1, tough: 1, box: 11, heater: 5 },
-    { start: 4, cap: 6, every: 1, tough: 1, box: 12, heater: 5 },
-    { start: 4, cap: 7, every: 1, tough: 2, box: 14, heater: 4 },
+    { start: 2, cap: 4, every: 3, tough: 0, box: 10, heater: 9, otters: 1, net: 1 },
+    { start: 3, cap: 4, every: 2, tough: 0, box: 13, heater: 8, otters: 2, net: 1 },
+    { start: 3, cap: 5, every: 2, tough: 1, box: 15, heater: 8, otters: 2, net: 1 },
+    { start: 4, cap: 5, every: 1, tough: 1, box: 16, heater: 7, otters: 2, net: 2 },
+    { start: 4, cap: 6, every: 1, tough: 2, box: 18, heater: 7, otters: 2, net: 2 },
   ],
 };
 const GOALS = ['break', 'rescue', 'hold'];
@@ -76,7 +77,16 @@ function newBattle(goal = 'break', level = 1, seed = 1) {
   for (let i = 5; i > 0; i--) { const j = Math.floor(random(s) * (i + 1)); [row[i], row[j]] = [row[j], row[i]]; }
   s.units.push(you('ferret', 6, row[0]), you('gorilla', 6, row[1]), you('eagle', 6, row[2]));
   if (goal === 'break') s.units.push({ id: 'box', kind: 'box', side: 'box', r: spot[0], c: spot[1], hp: l.box, max: l.box, dir: 2 });
-  if (goal === 'rescue') s.units.push({ ...you('otter', ...spot), side: 'net' });
+  if (goal === 'rescue') {
+    const trap = (id, p) => s.units.push({ ...you('otter', ...p), id, side: 'net', net: l.net });
+    trap('otter', spot);
+    if (l.otters > 1) { // the second one goes as far away as the top rows allow
+      const o = [];
+      for (let r = 0; r <= 2; r++) for (let c = 0; c < COLS; c++) if (free(s, r, c)) o.push([r, c]);
+      const far = p => Math.abs(p[0] - spot[0]) + Math.abs(p[1] - spot[1]);
+      trap('otter2', o.reduce((m, p) => far(p) > far(m) ? p : m));
+    }
+  }
   if (goal === 'hold') s.units.push({ id: 'heater', kind: 'heater', side: 'home', r: spot[0], c: spot[1], hp: l.heater, max: l.heater, dir: 0 });
   for (let i = 0; i < l.start; i++) { const p = arrival(s, 2); if (p) addDrone(s, ...p); }
   aimAll(s);
@@ -143,11 +153,13 @@ function drops(s, u, t) {
 function hurt(s, t, n, log) { t.hp = Math.max(0, t.hp - n); log.push({ type: 'hurt', id: t.id, n, down: !t.hp }); }
 function settle(s) {
   if (s.status !== 'playing') return;
-  const otter = byId(s, 'otter');
+  const pups = s.units.filter(u => u.kind === 'otter');
+  // An otter that reaches the exit row leaves the board.
+  for (const o of pups) if (o.side === 'you' && o.hp > 0 && o.r === ROWS - 1) { o.side = 'safe'; o.exit = o.c; o.r = -9; }
   if (s.goal === 'break' && byId(s, 'box').hp <= 0) s.status = 'won';
   else if (s.goal === 'hold' && byId(s, 'heater').hp <= 0) s.status = 'lost-heater';
-  else if (otter && otter.hp <= 0) s.status = 'lost-otter';
-  else if (otter && otter.side === 'you' && otter.r === ROWS - 1) s.status = 'won';
+  else if (pups.some(o => o.hp <= 0)) s.status = 'lost-otter';
+  else if (pups.length && pups.every(o => o.side === 'safe')) s.status = 'won';
   else if (!animals(s).some(a => a.kind !== 'otter')) s.status = 'lost-team';
 }
 
@@ -155,23 +167,24 @@ function settle(s) {
 function act(s, a) {
   const u = byId(s, a.id), log = [];
   if (a.type === 'move') {
-    const route = reach(s, u)[key(a.r, a.c)];
+    const from = [u.r, u.c], route = reach(s, u)[key(a.r, a.c)];
     let last = [u.r, u.c], tunnel = false;
     for (const p of route) { if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) > 1) tunnel = true; last = p; }
     u.r = a.r; u.c = a.c; u.moved = true;
-    log.push({ type: 'move', id: u.id, tunnel });
+    log.push({ type: 'move', id: u.id, tunnel, route: [from, ...route] });
   } else {
     u.acted = true;
     if (a.type === 'strike') {
       const t = byId(s, a.target);
-      if (t.side === 'net') { t.side = 'you'; t.moved = false; t.acted = true; log.push({ type: 'free', id: u.id }); }
-      else { log.push({ type: 'strike', id: u.id, angle: angle(u, t) }); hurt(s, t, damage(u, t), log); }
+      if (t.side === 'net') { t.net--; if (!t.net) { t.side = 'you'; t.moved = false; t.acted = true; } log.push({ type: 'cut', id: u.id, target: t.id, open: !t.net }); }
+      else { log.push({ type: 'strike', id: u.id, target: t.id, angle: angle(u, t) }); hurt(s, t, damage(u, t), log); }
     } else if (a.type === 'lift') {
-      const t = byId(s, a.target); t.r = a.r; t.c = a.c;
-      log.push({ type: 'lift', id: u.id, target: t.id });
+      const t = byId(s, a.target);
+      log.push({ type: 'lift', id: u.id, target: t.id, from: [t.r, t.c], to: [a.r, a.c] });
+      t.r = a.r; t.c = a.c;
     } else if (a.type === 'rubble') {
       const t = unitAt(s, a.r, a.c);
-      log.push({ type: 'rubble', id: u.id });
+      log.push({ type: 'rubble', id: u.id, to: [a.r, a.c] });
       if (t) hurt(s, t, 1, log);
       else { s.rubble.push([a.r, a.c]); if (s.rubble.length > RULES.maxRubble) s.rubble.shift(); }
     }
@@ -197,14 +210,13 @@ function threat(s, d) {
 }
 const harms = (d, t) => t.side !== 'net' && !(d.kind === 'burst' && t.side === 'box');
 function fire(s, d) {
-  const log = [], tiles = threat(s, d);
-  log.push({ type: 'fire', id: d.id });
+  const tiles = threat(s, d), shot = { type: 'fire', id: d.id, kind: d.kind, from: [d.r, d.c], tiles }, log = [shot];
   for (const [r, c] of tiles) {
     const i = rubbleAt(s, r, c), t = unitAt(s, r, c);
     if (i >= 0) s.rubble.splice(i, 1);
     if (t && harms(d, t)) hurt(s, t, RULES[d.kind].hit, log);
     if (d.kind === 'ram') {
-      if (t && t.hp > 0 && ['you', 'foe'].includes(t.side)) { const a = r + DIRS[d.dir][0], b = c + DIRS[d.dir][1]; if (free(s, a, b)) { t.r = a; t.c = b; } }
+      if (t && t.hp > 0 && ['you', 'foe'].includes(t.side)) { const a = r + DIRS[d.dir][0], b = c + DIRS[d.dir][1]; if (free(s, a, b)) { shot.push = { id: t.id, from: [r, c], to: [a, b] }; t.r = a; t.c = b; } }
       if (free(s, r, c) && i < 0) { d.r = r; d.c = c; }
     }
   }
@@ -214,7 +226,8 @@ function fire(s, d) {
 // Each drone picks the spot and direction that hurts most, sharing targets with the others.
 function droneMove(s, d, planned) {
   const from = [d.r, d.c], spots = [from, ...Object.keys(reach(s, d)).map(k => k.split(',').map(Number))];
-  const focus = byId(s, 'heater') || byId(s, 'box') || byId(s, 'otter'), prey = [...animals(s), ...(s.goal === 'hold' ? [focus] : [])];
+  const pups = s.units.filter(u => u.kind === 'otter' && u.hp > 0 && u.side !== 'safe');
+  const focus = byId(s, 'heater') || byId(s, 'box') || pups.find(o => o.side === 'you') || pups[0], prey = [...animals(s), ...(s.goal === 'hold' ? [focus] : [])];
   let best = null;
   for (const [r, c] of spots) {
     d.r = r; d.c = c;
@@ -224,6 +237,8 @@ function droneMove(s, d, planned) {
       let v = onPad ? -5 : 0;
       for (const [a, b] of threat(s, d)) {
         const h = unitAt(s, a, b); if (!h || !harms(d, h)) continue;
+        // On the first turn only one drone may aim at the heater, so no fight is lost before it starts.
+        if (s.turn === 1 && h.side === 'home' && planned[h.id]) { v -= 12; continue; }
         const left = h.hp - (planned[h.id] || 0), hit = RULES[d.kind].hit;
         if (h.side === 'you' || h.side === 'home') v += (left <= 0 ? 2 : 10 + (left <= hit ? 4 : 0)) + (h.kind === 'otter' || h.side === 'home' ? 3 : 0);
         else v -= 12;
