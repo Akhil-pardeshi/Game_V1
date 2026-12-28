@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Signal box battle</title>
-<meta name="claude:search" content="A turn-based tactics battle on a 6 by 8 grid, made for a phone held upright. The player picks a team from six animals and moves it against drones whose next attacks are always shown. Each fight has a new board and one of three goals: break a signal box, rescue trapped otters, or protect a heater. Pale ice board on deep teal with simple animal tokens. It records each fight for playtesting.">
+<meta name="claude:search" content="A turn-based tactics battle on a 6 by 8 grid, made for a phone held upright. The player picks a team from six animals and moves it against drones whose next attacks are always shown. Each fight has a new board and one of three goals: break a signal box, rescue trapped otters, or protect a heater. Pale ice board on deep teal with hand-painted animal heads and mossy old drones. It records each fight for playtesting.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@500;600&display=swap">
 <style>
@@ -87,8 +87,8 @@ button[aria-pressed=true]{background:var(--go);box-shadow:inset 0 0 0 2px var(--
 #cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #cards button{position:relative;padding:8px 2px 9px;display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.1}
 #cards button[aria-pressed=true]{background:#1f6f80;box-shadow:inset 0 0 0 3px var(--you)}
-#cards svg{width:clamp(44px,14vw,66px);height:auto;overflow:visible;margin-bottom:3px}
-#cards .no svg{opacity:.45}#cards .no b{color:var(--soft)}
+#cards img{width:clamp(52px,19vw,88px);height:auto;border-radius:10px;margin-bottom:3px}
+#cards .no img{opacity:.62;filter:saturate(.6)}#cards .no b{color:var(--soft)}
 #cards small{font:500 14px/1.1 Barlow,sans-serif}
 .dots{display:flex;gap:4px;margin-top:3px}.dots i{width:9px;height:9px;border-radius:50%;background:var(--you)}
 #bar{display:flex;gap:4px;margin:12px 0 4px}#bar i{flex:1;height:10px;border-radius:3px;background:#2b525a}#bar i.on{background:var(--you)}
@@ -109,7 +109,8 @@ fieldset{border:0;padding:0;margin:0 0 14px}legend{padding:0 0 6px}
 table{width:100%;border-collapse:collapse;margin:0 0 14px;font-size:15px}th,td{text-align:left;padding:6px 4px;border-bottom:1px solid #2b525a}th{font-weight:600}
 td:nth-child(n+2){white-space:nowrap}
 small{font-size:14px;color:var(--soft)}
-@media(max-height:560px){dialog{width:min(640px,calc(100% - 32px))}#cards{grid-template-columns:repeat(6,1fr)}#cards svg{width:44px}#tAbout{min-height:64px}}
+@media(max-height:660px){#cards img{width:52px}}
+@media(max-height:560px){dialog{width:min(640px,calc(100% - 32px))}#cards{grid-template-columns:repeat(6,1fr)}#cards img{width:44px}#tAbout{min-height:64px}}
 @media(prefers-reduced-motion:reduce){.unit{transition:none}.unit.shake svg{animation:none}}
 </style></head><body>
 <main id="app">
