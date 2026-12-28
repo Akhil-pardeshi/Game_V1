@@ -398,11 +398,12 @@ function showRecords() {
     ['Wins after fight 3', pct(later, x => x.result === 'won'), '50% to 80%'],
     ['Box wins', rate('break'), ''], ['Survivor rescues', rate('rescue'), ''], ['Survival wins', rate('hold'), ''],
     ['Different teams that won', new Set(full.filter(x => x.result === 'won').map(x => x.team)).size, '3 or more'],
-    ...TEAM.map(k => { const a = full.filter(x => String(x.team).split(' ').includes(k)); return ['Wins with ' + NAMES[k].toLowerCase(), a.length ? `${a.filter(x => x.result === 'won').length} of ${a.length}` : 'No data', '']; }),
     ['Wrong taps per fight', w === null ? 'No data' : w.toFixed(1), 'Under 1'],
     ['Wants another fight', pct(full.filter(x => x.more), x => x.more === 'yes'), 'Yes'],
   ];
-  $('stats').replaceChildren(...data.map(r => { const tr = document.createElement('tr'); r.forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); }); return tr; }));
+  const fill = (id, rows) => $(id).replaceChildren(...rows.map(r => { const tr = document.createElement('tr'); r.forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); }); return tr; }));
+  fill('stats', data);
+  fill('stats2', TEAM.map(k => { const a = full.filter(x => String(x.team).split(' ').includes(k)); return [NAMES[k], a.length ? `${a.filter(x => x.result === 'won').length} of ${a.length}` : 'No data']; }));
   document.querySelectorAll('#qWho button').forEach(b => b.ariaPressed = String(b.dataset.v === who));
   $('sync').textContent = db ? 'Records are saved with this page, so Claude can read them.' : 'Records are only on this phone right now. Use Copy records to share them.';
 }
@@ -454,7 +455,7 @@ for (const k of TEAM) {
   });
   $('cards').append(b);
   const li = document.createElement('li'), name = document.createElement('b');
-  name.textContent = NAMES[k] + ': '; li.append(name, ABOUT[k]); $('animals').append(li);
+  name.textContent = NAMES[k] + ': '; li.append(name, ABOUT[k]); document.querySelector(`[data-animals="${TEAM.indexOf(k) < 3 ? 0 : 3}"]`).append(li);
 }
 function drawTeam() {
   const used = cost(team);
@@ -513,16 +514,28 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () 
 $('again').addEventListener('click', () => { if (shown && s.status === 'playing') record('restarted'); start(s.goal, s.level, s.seed, s.team); });
 $('next').addEventListener('click', () => $('dEnd').close());
 $('dEnd').addEventListener('close', () => startNext());
-$('help').addEventListener('click', () => $('dHelp').showModal());
-$('recs').addEventListener('click', () => { showRecords(); $('dRec').showModal(); });
-document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+// Long dialogs are split into pages, so nothing has to be scrolled to reach a button.
+function openPages(id, last, page = 0) {
+  const d = $(id), all = d.querySelectorAll('section'), back = d.querySelector('[data-back]'), next = d.querySelector('[data-next]');
+  const show = n => {
+    all.forEach((x, i) => { x.hidden = i !== n; });
+    back.textContent = n ? 'Back' : 'Skip'; back.hidden = !n && last !== 'Play';
+    next.textContent = n < all.length - 1 ? `Next (${n + 1} of ${all.length})` : last;
+    back.onclick = () => n ? show(n - 1) : d.close();
+    next.onclick = () => n < all.length - 1 ? show(n + 1) : d.close();
+    d.querySelector('.body').scrollTop = 0;
+  };
+  show(page); if (!d.open) d.showModal();
+}
+$('help').addEventListener('click', () => openPages('dHelp', 'Play'));
+$('recs').addEventListener('click', () => { showRecords(); openPages('dRec', 'Close'); });
 $('copy').addEventListener('click', async () => { const b = $('copy'); try { await navigator.clipboard.writeText(JSON.stringify(all())); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; } setTimeout(() => b.textContent = 'Copy records', 1500); });
 
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => busy || teamDue || $('dTeam').open || s.status !== 'playing' ? {} : { s, log, shown });
 const boot = d => {
   if (d?.s?.status === 'playing' && d.s.team) { start(d.s.goal, d.s.level, d.s.seed, d.s.team); s = d.s; log = d.log; shown = d.shown; return draw(); }
-  if (!mine().length) $('dHelp').showModal();
+  if (!mine().length) openPages('dHelp', 'Play');
   startNext();
 };
 hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
