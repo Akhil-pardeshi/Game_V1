@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Signal box battle</title>
+<meta name="claude:search" content="A turn-based tactics battle on a 6 by 8 grid, made for a phone held upright. The player moves a ferret, an eagle and a gorilla against two drones, whose next attacks are always shown, and wins by breaking a signal box or beating both drones. Pale ice board on deep teal with simple animal tokens. It records each fight for playtesting.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#123a42;--deep:#0c2a31;--ink:#fff6df;--soft:#b9d3d3;--ice:#d3e6e5;--ice2:#c4dbdb;--line:#0b1a20;--you:#ffcf33;--foe:#e5432d;--go:#1f8fa8}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.35 Barlow,system-ui,sans-serif;overflow-x:clip;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#app{min-height:100%;max-width:520px;margin:auto;padding:10px 16px 12px;display:flex;flex-direction:column;gap:10px}
+h1,h2,b,button,.num{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:700}
+h1{font-size:25px;line-height:1.05;margin:0}
+h2{font-size:32px;line-height:1.05;margin:0 0 8px}
+header{display:flex;align-items:center;gap:8px}
+header h1{flex:1}
+#turn{font-size:14px;color:var(--soft);display:block;font-family:Barlow,sans-serif;font-weight:500}
+button{border:0;border-radius:10px;min-height:44px;padding:0 14px;font-size:18px;background:#1d515b;color:var(--ink);cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button.main{background:var(--you);color:#1c1a10}
+button[aria-pressed=true]{background:var(--go);box-shadow:inset 0 0 0 2px var(--ink)}
+:focus-visible{outline:3px solid var(--you);outline-offset:2px}
+#board{position:relative;width:min(100%,calc((100dvh - 262px)*.75),488px);min-width:264px;aspect-ratio:6/8;margin:0 auto;border:3px solid var(--line);border-radius:8px;overflow:hidden;background:var(--ice);flex:none}
+.tile{position:absolute;width:16.6667%;height:12.5%;border-radius:0;min-height:0;padding:0;background:var(--ice)}
+.tile.odd{background:var(--ice2)}
+.tile:focus-visible{outline-offset:-4px;outline-color:var(--line)}
+.wall{background:#2e5a63!important;box-shadow:inset 0 -9px #1c3f47,inset 0 3px #4d808a}
+.rubble::before{content:"";position:absolute;inset:14%;background:#8a7a68;border:3px solid var(--line);clip-path:polygon(12% 40%,38% 8%,72% 14%,96% 48%,84% 92%,18% 94%,2% 70%)}
+.hole::before{content:"";position:absolute;inset:16% 14%;border-radius:50%;background:#17262b;box-shadow:0 0 0 4px #7d6c58}
+.danger::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(45deg,#e5432d99 0 6px,#e5432d3d 6px 12px)}
+.can{box-shadow:inset 0 0 0 4px var(--go)}
+.can i{position:absolute;inset:36%;border-radius:50%;background:var(--go);z-index:1}
+.aim{box-shadow:inset 0 0 0 4px #8a3bd1}
+.aim i{position:absolute;inset:36%;border-radius:50%;background:#8a3bd1;z-index:1}
+#units{position:absolute;inset:0;pointer-events:none}
+.unit{position:absolute;left:0;top:0;width:16.6667%;height:12.5%;transition:transform .22s ease-out,opacity .3s}
+.unit svg{position:absolute;left:8%;top:1%;width:84%;height:84%;overflow:visible}
+.unit.done svg{filter:saturate(.35) brightness(.82)}
+.unit.pick::before{content:"";position:absolute;inset:4%;border-radius:50%;background:#ffcf3399;box-shadow:0 0 0 3px var(--you)}
+.unit.target::before{content:"";position:absolute;inset:3%;border-radius:8px;box-shadow:0 0 0 3px var(--foe)}
+.unit.down{opacity:0}
+.unit.shake svg{animation:sh .3s}
+@keyframes sh{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.hp{position:absolute;left:4%;right:4%;bottom:3%;height:7px;display:flex;gap:1px;background:var(--line);padding:1px;border-radius:3px}
+.hp s{flex:1;background:#4a5a5e}.hp s.on{background:#38b35c}.foe .hp s.on{background:var(--foe)}
+.tag{position:absolute;right:-1%;top:-1%;background:var(--foe);color:#fff;font:700 15px/1 "Barlow Condensed",sans-serif;padding:3px 5px;border-radius:5px;z-index:2;border:2px solid var(--line)}
+.face{position:absolute;inset:0;z-index:1}
+.face::after{content:"";position:absolute;left:50%;top:-7%;margin-left:-9px;border:9px solid transparent;border-top:0;border-bottom:12px solid #fff;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)}
+#say{min-height:44px;margin:0;color:var(--ink)}
+#say b{font-size:20px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+dialog{border:0;border-radius:16px;background:var(--deep);color:var(--ink);width:min(440px,calc(100% - 32px));max-height:88%;padding:20px;overflow:auto}
+dialog::backdrop{background:#06161bcc}
+dialog p,dialog ul{margin:0 0 12px}dialog ul{padding-left:20px}li{margin:5px 0}
+fieldset{border:0;padding:0;margin:0 0 14px}legend{padding:0 0 6px}
+table{width:100%;border-collapse:collapse;margin:0 0 14px;font-size:15px}th,td{text-align:left;padding:7px 4px;border-bottom:1px solid #2b525a}th{font-weight:600}
+small{font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:reduce){.unit{transition:none}.unit.shake svg{animation:none}}
+</style></head><body>
+<main id="app">
+<header><h1>Signal box battle<span id="turn"></span></h1><button id="help">Rules</button><button id="recs">Records</button></header>
+<div id="board" role="group" aria-label="Battle board"><div id="tiles"></div><div id="units"></div></div>
+<p id="say" aria-live="polite"></p>
+<div class="row"><button id="skill" aria-pressed="false">No skill</button><button id="undo">Undo</button><button id="again">Restart</button><button id="end" class="main">End turn</button></div>
+</main>
+<dialog id="dHelp"><h2>Break the signal box</h2>
+<p>Break the box in the top corner, or beat both drones, before turn 10 ends.</p>
+<ul><li>Each animal gets one move and one action per turn, in any order.</li>
+<li>Red stripes show what the drones will hit when you end the turn. Move away, block the shot, or lift the drone so it hits something else.</li>
+<li>Hit drones from the side or back for more damage. The white arrow shows which way they face.</li>
+<li><b>Ferret:</b> moves 4, uses the two tunnels, and does the most damage from behind.</li>
+<li><b>Eagle:</b> flies over walls. Its skill lifts a drone or the ferret and drops it up to 2 tiles away.</li>
+<li><b>Gorilla:</b> hits hardest. Its skill throws rubble up to 3 tiles in a straight line, to make a wall or hit a drone for 1.</li></ul>
+<button class="main" data-close>Play</button></dialog>
+<dialog id="dEnd"><h2 id="endT"></h2><p id="endP"></p>
+<fieldset><legend>How hard was it?</legend><div class="row" id="qHard"><button data-v="too easy">Too easy</button><button data-v="about right">About right</button><button data-v="too hard">Too hard</button></div></fieldset>
+<fieldset><legend>Do you want another fight?</legend><div class="row" id="qMore"><button data-v="yes">Yes</button><button data-v="no">No</button></div></fieldset>
+<button class="main" id="next">Next fight</button></dialog>
+<dialog id="dRec"><h2>Fight records</h2>
+<fieldset><legend>Who is playing on this phone?</legend><div class="row" id="qWho"><button data-v="Player 1">Player 1</button><button data-v="Player 2">Player 2</button></div></fieldset>
+<table><thead><tr><th>Measure</th><th>So far</th><th>Pass mark</th></tr></thead><tbody id="stats"></tbody></table>
+<p><small id="sync"></small></p>
+<div class="row"><button id="copy">Copy records</button><button class="main" data-close>Close</button></div></dialog>
+<script src="engine.js"></script>
+<script src="game.js"></script>
+</body></html>
