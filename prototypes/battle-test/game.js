@@ -1,5 +1,7 @@
 {
 const $ = id => document.getElementById(id);
+// The same battle also runs inside the small world (prototypes/small-world), which starts each fight itself.
+const WORLD = 'world' in document.body.dataset, KEY = WORLD ? 'dim-' : 'sbb-';
 const NAMES = { ferret: 'Ferret', armadillo: 'Armadillo', eagle: 'Eagle', beaver: 'Beaver', gorilla: 'Gorilla', tiger: 'Tiger', otter: 'Otter', beam: 'Beam drone', burst: 'Burst drone', ram: 'Ram drone', box: 'Signal box', heater: 'Heater' };
 const GOAL = { break: 'Break the signal box', rescue: 'Rescue survivors', hold: 'Survival mode' };
 // Used on the team screen and in the rules.
@@ -25,10 +27,10 @@ const wait = ms => new Promise(r => setTimeout(r, matchMedia('(prefers-reduced-m
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-let els = {}, s, history, pick, mode, lifted, busy, log, shown, who = load('sbb-who', 'Player 1'), local = load('sbb-fights', []), remote = [], db = null, current = null;
+let els = {}, s, history, pick, mode, lifted, busy, log, shown, who = load(KEY + 'who', 'Player 1'), local = load(KEY + 'fights', []), remote = [], db = null, current = null;
 
-function start(goal, level, seed, team) {
-  s = newBattle(goal, level, seed, team); $('units').replaceChildren(); els = {}; history = []; pick = mode = lifted = null; busy = false; current = null;
+function start(goal, level, seed, team, setup) {
+  s = newBattle(goal, level, seed, team, setup); $('units').replaceChildren(); els = {}; history = []; pick = mode = lifted = null; busy = false; current = null;
   log = { ms: 0, wrong: 0, undos: 0, tunnel: 0, behind: 0, lift: 0, rubble: 0, flame: 0, wave: 0, knock: 0, strikes: 0 }; shown = 0;
   draw();
 }
@@ -84,7 +86,7 @@ function draw() {
     if (u.side === 'foe') d.insertAdjacentHTML('beforeend', `<span class="face" style="transform:rotate(${u.dir * 90}deg)"></span>`);
   }
   $('goal').textContent = GOAL[s.goal];
-  $('turn').textContent = `Turn ${s.turn} of ${RULES.turns[s.goal]}, level ${s.level}`;
+  $('turn').textContent = `Turn ${s.turn} of ${RULES.turns[s.goal]}` + (WORLD ? '' : `, level ${s.level}`);
   $('end').classList.toggle('glow', !busy && s.status === 'playing' && animals(s).every(a => a.moved && a.acted));
   const u = pick && byId(s, pick);
   popup(u);
@@ -346,18 +348,19 @@ function lock() { $('skill').hidden = true; ['undo', 'again', 'end'].forEach(i =
 // Records: kept on this phone, and shared through the page's database when it is available.
 function record(result) {
   current = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), player: who, goal: s.goal, level: s.level, seed: s.seed, result, turns: s.turn, seconds: Math.round(log.ms / 1000), alive: animals(s).map(a => a.id).join(' '), wrong: log.wrong, undos: log.undos, tunnel: log.tunnel, behind: log.behind, team: s.team.join(' '), lift: log.lift, rubble: log.rubble, flame: log.flame, wave: log.wave, knock: log.knock, strikes: log.strikes, freed: log.freed || 0, hard: '', more: '', rules: RULES.version };
+  if (fight) { current.place = fight.place; current.have = fight.have.join(' '); if (s.setup) current.level = 0; }
   save(current);
 }
 function save(rec) {
   const i = local.findIndex(x => x.id === rec.id), x = { ...rec, sent: false };
   if (i < 0) local.push(x); else local[i] = x;
-  store('sbb-fights', local); push();
+  store(KEY + 'fights', local); push();
 }
 let pushing = false;
 async function push() {
   if (!db || pushing) return; pushing = true;
   try {
-    for (let x; x = local.find(f => !f.sent);) { const { sent, ...data } = x; await db.doc('fights/' + x.id).set(data); const now = local.find(f => f.id === x.id); if (now === x) x.sent = true; store('sbb-fights', local); }
+    for (let x; x = local.find(f => !f.sent);) { const { sent, ...data } = x; await db.doc('fights/' + x.id).set(data); const now = local.find(f => f.id === x.id); if (now === x) x.sent = true; store(KEY + 'fights', local); }
   } catch {}
   pushing = false;
 }
@@ -366,7 +369,8 @@ function finish() {
   const won = s.status === 'won';
   $('endT').textContent = won ? 'You won' : 'You lost';
   const next = Math.min(5, Math.max(1, s.level + (won ? 1 : -1)));
-  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'Every otter is safe.', hold: 'The heater is still running.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'An otter had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}. The next fight is level ${next}.`;
+  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'Every otter is safe.', hold: 'The heater is still running.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'An otter had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}.` + (WORLD ? '' : ` The next fight is level ${next}.`);
+  if (WORLD) { $('next').textContent = won ? 'Go on' : 'Try again'; $('backToMap').hidden = won; }
   document.querySelectorAll('#qHard button,#qMore button').forEach(b => b.ariaPressed = 'false');
   setTimeout(() => { if (s.status !== 'playing' && !$('dEnd').open) $('dEnd').showModal(); }, 500);
 }
@@ -398,7 +402,7 @@ const choose = (box, f) => $(box).addEventListener('click', e => { const b = e.t
 choose('qHard', v => { if (current) { current.hard = v; save(current); } });
 choose('qMore', v => { if (current) { current.more = v; save(current); } });
 choose('qWho', v => { setPlayer(v); showRecords(); });
-function setPlayer(v) { who = v; store('sbb-who', v); if (!shown) startNext(); }
+function setPlayer(v) { who = v; store(KEY + 'who', v); if (!shown && !WORLD) startNext(); }
 
 $('skill').addEventListener('click', () => {
   const u = byId(s, pick); if (!u || busy) return;
@@ -413,7 +417,7 @@ function startNext() {
   const done = mine().filter(x => x.result !== 'restarted'), prev = done.at(-1);
   const level = prev ? Math.min(5, Math.max(1, (Number(prev.level) || 2) + (prev.result === 'won' ? 1 : -1))) : 2;
   plan = [GOALS[done.length % GOALS.length], level, Math.floor(Math.random() * 1e9)];
-  const saved = load('sbb-team-' + who, []);
+  const saved = load(KEY + 'team-' + who, []);
   team = TEAM.filter(k => Array.isArray(saved) && saved.includes(k));
   if (!team.length || cost(team) > RULES.points) team = ['ferret', 'eagle', 'gorilla'];
   start(...plan, team);
@@ -423,7 +427,7 @@ function startNext() {
 // The team screen opens before every new fight, once no other dialog is open. Closing it starts the fight.
 let plan, team = [], about = null, teamDue = false;
 function askTeam() {
-  about = null; drawTeam();
+  about = null; drawTeam(); $('dTeam').querySelector('.body').scrollTop = 0;
   if ($('dTeam').open) return;
   teamDue = Boolean(document.querySelector('dialog[open]'));
   if (!teamDue) $('dTeam').showModal();
@@ -446,8 +450,12 @@ for (const k of TEAM) {
 }
 function drawTeam() {
   const used = cost(team);
-  $('tGoal').textContent = GOAL[plan[0]]; $('tLevel').textContent = 'Choose your team for level ' + plan[1]; $('tWho').textContent = who;
-  for (const b of $('cards').children) { b.ariaPressed = String(team.includes(b.dataset.v)); b.classList.toggle('no', !team.includes(b.dataset.v) && RULES[b.dataset.v].size > RULES.points - used); }
+  $('tGoal').textContent = GOAL[plan[0]]; $('tLevel').textContent = WORLD ? 'Choose your team' : 'Choose your team for level ' + plan[1]; $('tWho').textContent = who;
+  for (const b of $('cards').children) {
+    const met = !fight || fight.have.includes(b.dataset.v);
+    b.classList.toggle('unmet', !met); b.disabled = !met; b.querySelector('b').textContent = met ? NAMES[b.dataset.v] : 'Not met yet';
+    const im = `art/${b.dataset.v}${met ? '-scene' : ''}.webp`; if (b.querySelector('img').getAttribute('src') !== im) b.querySelector('img').src = im;
+    b.ariaPressed = String(team.includes(b.dataset.v)); b.classList.toggle('no', !team.includes(b.dataset.v) && RULES[b.dataset.v].size > RULES.points - used); }
   $('points').textContent = `${used} of ${RULES.points} points used`;
   $('bar').innerHTML = Array.from({ length: RULES.points }, (_, i) => `<i class="${i < used ? 'on' : ''}"></i>`).join('');
   const p = $('tAbout'); p.replaceChildren();
@@ -460,7 +468,7 @@ $('go').addEventListener('click', () => $('dTeam').close());
 $('dTeam').addEventListener('cancel', e => { if (!team.length) e.preventDefault(); });
 $('dTeam').addEventListener('close', () => {
   if (!team.length) return askTeam();
-  store('sbb-team-' + who, team); start(...plan, team); intro();
+  store(KEY + 'team-' + who, team); start(...plan, team, fight?.setup); intro();
 });
 // Shows the goal before a new fight.
 const INTRO = 1300;
@@ -498,15 +506,15 @@ async function intro() {
 }
 const pause = ms => new Promise(r => setTimeout(r, ms));
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => { if (teamDue) askTeam(); }));
-$('again').addEventListener('click', () => { if (shown && s.status === 'playing') record('restarted'); start(s.goal, s.level, s.seed, s.team); });
+$('again').addEventListener('click', () => { if (shown && s.status === 'playing') record('restarted'); start(s.goal, s.level, s.seed, s.team, s.setup); });
 $('next').addEventListener('click', () => $('dEnd').close());
-$('dEnd').addEventListener('close', () => startNext());
+$('dEnd').addEventListener('close', () => { if (!WORLD) return startNext(); if (s.status === 'won' || leaving) return leave(); fight.seed = null; begin(); });
 // Long dialogs are split into pages, so nothing has to be scrolled to reach a button.
 function openPages(id, last, page = 0) {
   const d = $(id), all = d.querySelectorAll('section'), back = d.querySelector('[data-back]'), next = d.querySelector('[data-next]');
   const show = n => {
     all.forEach((x, i) => { x.hidden = i !== n; });
-    back.textContent = n ? 'Back' : 'Skip'; back.hidden = !n && last !== 'Play';
+    back.textContent = n ? 'Back' : 'Skip'; back.hidden = !n && !['Play', 'Fight'].includes(last);
     next.textContent = n < all.length - 1 ? `Next (${n + 1} of ${all.length})` : last;
     back.onclick = () => n ? show(n - 1) : d.close();
     next.onclick = () => n < all.length - 1 ? show(n + 1) : d.close();
@@ -515,19 +523,47 @@ function openPages(id, last, page = 0) {
   show(page); if (!d.open) d.showModal();
 }
 $('help').addEventListener('click', () => openPages('dHelp', 'Play'));
-$('recs').addEventListener('click', () => { showRecords(); openPages('dRec', 'Close'); });
+$('recs').addEventListener('click', () => { if (WORLD) { if (busy && busy !== 'intro') return; if (shown && s.status === 'playing') record('left'); return leave(); } showRecords(); openPages('dRec', 'Close'); });
 $('copy').addEventListener('click', async () => { const b = $('copy'); try { await navigator.clipboard.writeText(JSON.stringify(all())); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; } setTimeout(() => b.textContent = 'Copy records', 1500); });
 
-const hot = window.claude?.hot;
+// In the small world a fight starts from the map, and its result goes back there.
+let fight = null, leaving = false;
+function begin() {
+  plan = [fight.goal, fight.level, fight.seed ?? Math.floor(Math.random() * 1e9)];
+  const saved = load(KEY + 'team-' + who, []);
+  team = TEAM.filter(k => fight.have.includes(k) && Array.isArray(saved) && saved.includes(k));
+  if (cost(fight.have) <= RULES.points) team = TEAM.filter(k => fight.have.includes(k));
+  else if (!team.length || cost(team) > RULES.points) team = fight.have.reduce((t, k) => cost([...t, k]) <= RULES.points ? [...t, k] : t, []);
+  start(...plan, team, fight.setup);
+  if (cost(fight.have) <= RULES.points) intro(); else askTeam();
+}
+function leave() { const done = fight.done, r = { status: s.status === 'playing' ? 'left' : s.status, alive: animals(s).filter(a => a.kind !== 'otter').length, team: s.team.length, turns: s.turn }; $('dEnd').close(); leaving = false; s.status = 'over'; fight = null; done(r); }
+if (WORLD) {
+  const b = document.createElement('button'); b.id = 'backToMap'; b.textContent = 'Back to the map'; b.style.marginTop = '8px';
+  b.addEventListener('click', () => { leaving = true; $('dEnd').close(); });
+  $('next').after(b); $('recs').textContent = 'Leave'; $('qMore').parentElement.hidden = true; $('tWho').hidden = true;
+  window.Battle = {
+    NAMES, clock, load, store, fights: () => all().filter(x => x.player === who),
+    get who() { return who; }, setPlayer, rules: () => openPages('dHelp', 'Close'),
+    begin: o => new Promise(done => {
+      fight = { ...o, done };
+      if (all().length || load(KEY + 'rules-read', 0)) return begin();
+      store(KEY + 'rules-read', 1);
+      openPages('dHelp', 'Fight'); $('dHelp').addEventListener('close', begin, { once: true });
+    }),
+  };
+}
+
+const hot = WORLD ? null : window.claude?.hot;
 hot?.snapshot?.(() => busy || teamDue || $('dTeam').open || s.status !== 'playing' ? {} : { s, log, shown });
 const boot = d => {
   if (d?.s?.status === 'playing' && d.s.team) { start(d.s.goal, d.s.level, d.s.seed, d.s.team); s = d.s; log = d.log; shown = d.shown; return draw(); }
   if (!mine().length) openPages('dHelp', 'Play');
   startNext();
 };
-hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
+if (!WORLD) hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
 window.claude?.use?.('db').then(x => {
-  if (!x) return; db = x; push();
-  db.collection('fights').onSnapshot(q => { remote = q.docs.map(d => ({ ...d.data(), id: d.id })); if ($('dRec').open) showRecords(); if ((teamDue || $('dTeam').open) && !mineLocal() && mine().length) startNext(); }, () => {});
+  if (!x) return; db = x; push(); if (WORLD) window.Battle.db = x;
+  db.collection('fights').onSnapshot(q => { remote = q.docs.map(d => ({ ...d.data(), id: d.id })); if ($('dRec').open) showRecords(); if (!WORLD && (teamDue || $('dTeam').open) && !mineLocal() && mine().length) startNext(); }, () => {});
 }).catch(() => {});
 }

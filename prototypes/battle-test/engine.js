@@ -27,6 +27,8 @@ const RULES = {
 };
 const GOALS = ['break', 'rescue', 'hold'];
 const TEAM = ['ferret', 'armadillo', 'eagle', 'beaver', 'gorilla', 'tiger'];
+// A fight on the world map can bring its own numbers instead of a level's.
+const setupOf = s => s.setup || RULES.levels[s.level - 1];
 const cost = team => team.reduce((n, k) => n + RULES[k].size, 0);
 
 const key = (r, c) => r + ',' + c;
@@ -73,12 +75,13 @@ function addDrone(s, r, c) {
   const kinds = ['beam', 'burst', 'ram'], count = k => drones(s).filter(d => d.kind === k).length;
   const low = Math.min(...kinds.map(count)), kind = choice(s, kinds.filter(k => count(k) === low));
   const d = { id: 'd' + ++s.made, kind, side: 'foe', r, c, dir: 2 };
-  d.hp = d.max = RULES[kind].hp + RULES.levels[s.level - 1].tough;
+  d.hp = d.max = RULES[kind].hp + setupOf(s).tough;
   s.units.push(d); return d;
 }
-function newBattle(goal = 'break', level = 1, seed = 1, team = ['ferret', 'gorilla', 'eagle']) {
+function newBattle(goal = 'break', level = 1, seed = 1, team = ['ferret', 'gorilla', 'eagle'], setup = null) {
   const s = { goal, level, seed, team: [...team], rng: seed >>> 0, turn: 1, status: 'playing', rubble: [], fire: [], pad: null, made: 0, units: [] };
-  const spot = makeBoard(s), l = RULES.levels[level - 1];
+  if (setup) s.setup = setup;
+  const spot = makeBoard(s), l = setupOf(s);
   const you = (kind, r, c) => ({ id: kind, kind, side: 'you', r, c, hp: RULES[kind].hp, max: RULES[kind].hp, dir: 0, moved: false, acted: false });
   const row = [0, 1, 2, 3, 4, 5];
   for (let i = 5; i > 0; i--) { const j = Math.floor(random(s) * (i + 1)); [row[i], row[j]] = [row[j], row[i]]; }
@@ -325,7 +328,7 @@ function nextTurn(s) {
   if (s.turn >= RULES.turns[s.goal]) { s.status = s.goal === 'hold' ? 'won' : 'lost-time'; return; }
   s.turn++;
   animals(s).forEach(a => { a.moved = false; a.acted = a.kind === 'otter'; });
-  const l = RULES.levels[s.level - 1];
+  const l = setupOf(s);
   if (s.turn % l.every === 0 && drones(s).length < l.cap && s.turn < RULES.turns[s.goal]) s.pad = arrival(s, 3);
 }
 if (typeof module !== 'undefined') module.exports = { RULES, GOALS, TEAM, cost, burn, blow, ROWS, COLS, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };
