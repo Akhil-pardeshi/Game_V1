@@ -1,4 +1,6 @@
-# Battle test
+# Battle test (square tiles)
+
+Replaced by `../hex-battle`. Kept because the first Dim Flats page is built from it.
 
 Steps 1 and 2 of the prototype plan: is one tactics fight fun, and do different teams play differently?
 

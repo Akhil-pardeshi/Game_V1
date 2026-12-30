@@ -5,8 +5,9 @@ const ROWS = 8, COLS = 7;
 const DIRS = [[-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1], [0, -1]]; // up, then clockwise in steps of 60 degrees
 const height = (r, c) => r + c / 2; // how far down the board a tile is, in tiles
 const RULES = {
-  version: 'hex1', maxRubble: 2, points: 6,
+  version: 'hex2', maxRubble: 2, points: 6,
   turns: { break: 10, rescue: 10, hold: 10 },
+  extra: { break: 0, rescue: 1, hold: 1 }, // more drones than the level says, because animals reach about 40% more tiles than on squares
   // Size is what an animal costs when you choose a team.
   ferret: { size: 1, hp: 3, move: 4, hit: 1, side: 1, back: 2 },
   armadillo: { size: 1, hp: 3, move: 3, hit: 1, side: 1, back: 1, armor: 1 },
@@ -14,7 +15,7 @@ const RULES = {
   beaver: { size: 2, hp: 5, move: 3, hit: 2, side: 0, back: 1, gnaw: true },
   gorilla: { size: 3, hp: 6, move: 2, hit: 2, side: 1, back: 1 },
   tiger: { size: 3, hp: 5, move: 3, hit: 2, side: 1, back: 1 },
-  otter: { size: 1, hp: 3, move: 3 },
+  otter: { size: 1, hp: 3, move: 2 },
   beam: { hp: 4, move: 3, hit: 2, range: 5 },
   burst: { hp: 5, move: 2, hit: 2 },
   ram: { hp: 3, move: 2, hit: 2, range: 4 },
@@ -22,17 +23,17 @@ const RULES = {
   // One entry per level: drones at the start, most at once, turns between arrivals, extra drone health,
   // box and heater health, trapped otters, and cuts needed to open each net.
   levels: [
-    { start: 2, cap: 4, every: 3, tough: 0, box: 11, heater: 9, otters: 1, net: 1 },
-    { start: 3, cap: 4, every: 2, tough: 0, box: 16, heater: 8, otters: 2, net: 1 },
-    { start: 3, cap: 5, every: 2, tough: 1, box: 18, heater: 8, otters: 2, net: 1 },
-    { start: 4, cap: 5, every: 1, tough: 1, box: 20, heater: 7, otters: 2, net: 2 },
-    { start: 4, cap: 6, every: 1, tough: 2, box: 22, heater: 7, otters: 2, net: 2 },
+    { start: 2, cap: 4, every: 3, tough: 0, box: 11, heater: 6, otters: 1, net: 1 },
+    { start: 3, cap: 4, every: 2, tough: 0, box: 16, heater: 6, otters: 2, net: 1 },
+    { start: 3, cap: 5, every: 2, tough: 1, box: 18, heater: 6, otters: 2, net: 1 },
+    { start: 4, cap: 5, every: 1, tough: 1, box: 20, heater: 5, otters: 2, net: 2 },
+    { start: 4, cap: 6, every: 1, tough: 2, box: 22, heater: 5, otters: 2, net: 2 },
   ],
 };
 const GOALS = ['break', 'rescue', 'hold'];
 const TEAM = ['ferret', 'armadillo', 'eagle', 'beaver', 'gorilla', 'tiger'];
 // A fight on the world map can bring its own numbers instead of a level's.
-const setupOf = s => s.setup || RULES.levels[s.level - 1];
+const setupOf = s => { if (s.setup) return s.setup; const l = RULES.levels[s.level - 1], n = RULES.extra[s.goal]; return { ...l, start: l.start + n, cap: l.cap + n }; };
 const cost = team => team.reduce((n, k) => n + RULES[k].size, 0);
 
 const key = (r, c) => r + ',' + c;
