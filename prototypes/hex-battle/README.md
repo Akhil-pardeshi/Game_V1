@@ -26,3 +26,16 @@ Share of fights the computer player wins with the ferret, eagle and gorilla (80 
 | | Hexagons | 91% | 68% | 59% | 28% | 24% |
 | Survival mode | Squares | 84% | 76% | 71% | 71% | 61% |
 | | Hexagons | 85% | 80% | 78% | 69% | 55% |
+
+## Difficulties for the small world
+
+`MODES` in `engine.js` holds the numbers for Easy, Normal, Hard and Expert. Drones can now also do more damage (`power`) and move farther (`speed`). Akhil and Ankita won 18 of 19 fights at levels 3 to 5, with nearly every animal left standing, so Normal is close to those levels and Hard and Expert go beyond them.
+
+Share of fights a careful computer player wins (36 to 48 fights each, with teams the players used). People do better than it does, so read it only as a comparison:
+
+| | Easy | Normal | Hard | Expert |
+| --- | --- | --- | --- | --- |
+| First rescue (2 or 3 animals) | 90% | 88% | 70% | 44% |
+| Break the signal box | 100% | 92% | 50% | 36% |
+| Rescue survivors | 83% | 75% | 42% | 28% |
+| Survival mode | 100% | 97% | 81% | 50% |

@@ -30,6 +30,34 @@ const RULES = {
     { start: 4, cap: 6, every: 1, tough: 2, box: 22, heater: 5, otters: 2, net: 2 },
   ],
 };
+// The difficulty chosen before a walk. Every fight of the walk uses its numbers, so the walk stays about as hard throughout.
+// first is the opening rescue, fought with only two or three animals. power adds to drone damage and speed to drone moves.
+const MODES = {
+  easy: {
+    first: { start: 2, cap: 2, every: 3, tough: 0, otters: 1, net: 1 },
+    break: { start: 3, cap: 4, every: 2, tough: 0, box: 16 },
+    rescue: { start: 3, cap: 3, every: 3, tough: 0, otters: 2, net: 1 },
+    hold: { start: 4, cap: 5, every: 2, tough: 0, heater: 6 },
+  },
+  normal: {
+    first: { start: 3, cap: 3, every: 3, tough: 0, otters: 1, net: 2 },
+    break: { start: 4, cap: 5, every: 1, tough: 1, box: 20 },
+    rescue: { start: 4, cap: 5, every: 2, tough: 1, otters: 2, net: 1 },
+    hold: { start: 5, cap: 7, every: 1, tough: 2, heater: 5 },
+  },
+  hard: {
+    first: { start: 3, cap: 4, every: 2, tough: 1, otters: 1, net: 2 },
+    break: { start: 5, cap: 7, every: 1, tough: 2, box: 28, power: 1 },
+    rescue: { start: 5, cap: 7, every: 1, tough: 2, otters: 2, net: 2, power: 1 },
+    hold: { start: 6, cap: 8, every: 1, tough: 2, heater: 4, power: 1 },
+  },
+  expert: {
+    first: { start: 3, cap: 4, every: 2, tough: 1, otters: 1, net: 2, power: 1 },
+    break: { start: 6, cap: 8, every: 1, tough: 3, box: 32, power: 1, speed: 1 },
+    rescue: { start: 6, cap: 8, every: 1, tough: 3, otters: 2, net: 2, power: 1, speed: 1 },
+    hold: { start: 7, cap: 9, every: 1, tough: 3, heater: 4, power: 1, speed: 1 },
+  },
+};
 const GOALS = ['break', 'rescue', 'hold'];
 const TEAM = ['ferret', 'armadillo', 'eagle', 'beaver', 'gorilla', 'tiger'];
 // A fight on the world map can bring its own numbers instead of a level's.
@@ -86,7 +114,7 @@ function addDrone(s, r, c) {
   const kinds = ['beam', 'burst', 'ram'], count = k => drones(s).filter(d => d.kind === k).length;
   const low = Math.min(...kinds.map(count)), kind = choice(s, kinds.filter(k => count(k) === low));
   const d = { id: 'd' + ++s.made, kind, side: 'foe', r, c, dir: 3 };
-  d.hp = d.max = RULES[kind].hp + setupOf(s).tough;
+  const l = setupOf(s); d.hp = d.max = RULES[kind].hp + l.tough; if (l.power) d.power = l.power; if (l.speed) d.speed = l.speed;
   s.units.push(d); return d;
 }
 function newBattle(goal = 'break', level = 1, seed = 1, team = ['ferret', 'gorilla', 'eagle'], setup = null) {
@@ -121,7 +149,7 @@ function arrival(s, lastRow) {
 function reach(s, u) {
   const flies = u.kind === 'eagle', seen = { [key(u.r, u.c)]: [] }, out = {};
   let edge = [[u.r, u.c]];
-  for (let step = 0; step < RULES[u.kind].move; step++) {
+  for (let step = 0; step < RULES[u.kind].move + (u.speed || 0); step++) {
     const next = [];
     for (const [r, c] of edge) {
       const near = DIRS.map(d => [r + d[0], c + d[1]]);
@@ -257,7 +285,7 @@ function threat(s, d) {
   }
   return out;
 }
-const blow = (d, t) => Math.max(1, RULES[d.kind].hit - (RULES[t.kind]?.armor || 0));
+const blow = (d, t) => Math.max(1, RULES[d.kind].hit + (d.power || 0) - (RULES[t.kind]?.armor || 0));
 const harms = (d, t) => t.side !== 'net' && !(d.kind === 'burst' && t.side === 'box');
 function fire(s, d) {
   const tiles = threat(s, d), shot = { type: 'fire', id: d.id, kind: d.kind, from: [d.r, d.c], tiles }, log = [shot];
@@ -337,4 +365,4 @@ function nextTurn(s) {
   const l = setupOf(s);
   if (s.turn % l.every === 0 && drones(s).length < l.cap && s.turn < RULES.turns[s.goal]) s.pad = arrival(s, 3);
 }
-if (typeof module !== 'undefined') module.exports = { RULES, GOALS, TEAM, cost, burn, blow, ROWS, COLS, DIRS, CELLS, steps, height, isExit, isWall, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };
+if (typeof module !== 'undefined') module.exports = { RULES, MODES, GOALS, TEAM, cost, burn, blow, ROWS, COLS, DIRS, CELLS, steps, height, isExit, isWall, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };

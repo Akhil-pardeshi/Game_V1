@@ -29,17 +29,23 @@ const HELLO = {
   eagle: 'There is no warm air left to soar on. I would rather walk with you than wait here.',
   ferret: 'I cannot hear you, but I can read a face. You could use some help.',
 };
-// Each fight: the goal, its usual level, who guards it, and what is said. The level also moves with how your fights go.
+// Each fight: the goal and what is said. The numbers come from the difficulty chosen before the walk (MODES in the battle's engine.js).
 const FIGHTS = {
-  net: { goal: 'rescue', level: 1, setup: { start: 2, cap: 2, every: 3, tough: 0, box: 8, heater: 9, otters: 1, net: 1 }, ask: ['pup', 'Help! It threw a net on me and it will not go away!'] },
-  box: { goal: 'break', level: 2, ask: [null, 'The purple signal box keeps the gate locked. Two drones watch over it.'] },
-  tiger: { goal: 'hold', level: 3, ask: ['tiger', 'The drones come for my stove every night. Stand with me and keep it burning.'] },
-  patrol: { goal: 'rescue', level: 3, ask: ['pup', 'Two of us are stuck here! Please, before we freeze!'] },
-  dish: { goal: 'hold', level: 3, ask: [null, 'A broken relic hums under the dish. If you touch it, the heater beside it will start, and the drones will hear.'] },
+  net: { goal: 'rescue', ask: ['pup', 'Help! It threw a net on me and it will not go away!'] },
+  box: { goal: 'break', ask: [null, 'The purple signal box keeps the gate locked. Two drones watch over it.'] },
+  tiger: { goal: 'hold', ask: ['tiger', 'The drones come for my stove every night. Stand with me and keep it burning.'] },
+  patrol: { goal: 'rescue', ask: ['pup', 'Two of us are stuck here! Please, before we freeze!'] },
+  dish: { goal: 'hold', ask: [null, 'A broken relic hums under the dish. If you touch it, the heater beside it will start, and the drones will hear.'] },
 };
 
+const LEVEL = {
+  easy: ['Easy', 'Few drones, and time to learn the rules.'],
+  normal: ['Normal', 'For players who know the rules.'],
+  hard: ['Hard', 'More drones, and they do more damage.'],
+  expert: ['Expert', 'The most drones. They are faster and tougher too.'],
+};
 let G = null; // the saved game
-const fresh = leader => ({ v: 1, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: B.who, leader, friends: [leader], logs: [], coal: false, met: {}, done: {}, warm: ['home'], pos: [...SPOT.start], heat: 0, seconds: 0, steps: 0, hints: 0, events: [], at: new Date().toISOString() });
+const fresh = (leader, mode = 'normal') => ({ v: 1, mode, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: B.who, leader, friends: [leader], logs: [], coal: false, met: {}, done: {}, warm: ['home'], pos: [...SPOT.start], seconds: 0, steps: 0, hints: 0, events: [], at: new Date().toISOString() });
 const saveKey = () => 'dim-save-' + B.who;
 const save = () => { if (!G) return; store(saveKey(), G); share(); };
 const event = what => { G.events.push(`${what} ${Math.round(G.seconds)}`); save(); };
@@ -172,18 +178,17 @@ async function armadillo() {
 const fade = async on => { $('fade').classList.toggle('on', on); await wait(calm ? 0 : 290); };
 async function fight(id) {
   if (busy) return; busy = true;
-  const f = FIGHTS[id], level = f.setup ? 1 : clamp(f.level + G.heat, 1, 5);
+  const f = FIGHTS[id], setup = MODES[G.mode][id === 'net' ? 'first' : f.goal];
   G.met[id] = 1;
   if (G.friends.length < 2) { event('alone'); await talk([['pup', 'Help! There are two of them. You cannot do this alone!']]); busy = false; return; }
   const no = await talk([f.ask], [id === 'dish' ? 'Touch the relic' : 'Fight', 'Not now']);
   if (no) { event('not-now-' + id); busy = false; return; }
   const have = [...G.friends]; if (id === 'tiger' && !have.includes('tiger')) have.push('tiger');
   event('fight-' + id); await fade(true); $('battle').hidden = false;
-  const over = B.begin({ goal: f.goal, level, setup: f.setup, have, place: id, lost: () => event('lost-' + id) }); await fade(false);
+  const over = B.begin({ goal: f.goal, level: 1, setup, mode: LEVEL[G.mode][0], have, place: id, lost: () => event('lost-' + id) }); await fade(false);
   const r = await over;
   await fade(true); $('battle').hidden = true; resize(); await fade(false);
-  if (r.status !== 'won') { if (r.status === 'left') event('left-' + id); busy = false; return; } // a loss never changes the difficulty
-  if (r.alive === r.team && !f.setup) G.heat = Math.min(2, G.heat + 1);
+  if (r.status !== 'won') { if (r.status === 'left') event('left-' + id); busy = false; return; }
   event('won-' + id); await after[id]();
   busy = false;
 }
@@ -203,7 +208,7 @@ async function ending() {
 <p id="oText"></p>
 <fieldset><legend>Did you know where to go?</legend><div class="row" data-q="knew"><button>Always</button><button>Mostly</button><button>No</button></div></fieldset>
 <fieldset><legend>After a fight, did you want to find the next one?</legend><div class="row" data-q="next"><button>Yes</button><button>Sometimes</button><button>No</button></div></fieldset><button class="main">Keep walking</button>`;
-  $('oText').textContent = `You crossed the Dim Flats in ${B.clock(G.seconds)} with ${n} of 6 animals.` + (n < 6 ? ' Someone out there still needs help.' : ' Nobody was left behind.');
+  $('oText').textContent = `You crossed the Dim Flats in ${B.clock(G.seconds)} with ${n} of 6 animals, on ${LEVEL[G.mode][0]}.` + (n < 6 ? ' Someone out there still needs help.' : ' Nobody was left behind.');
   box.querySelectorAll('[data-q]').forEach(q => q.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; q.querySelectorAll('button').forEach(x => x.ariaPressed = String(x === b)); G[q.dataset.q] = b.textContent; save(); }));
   if (!G.finished) { G.finished = Math.round(G.seconds); event('finished'); }
   $('over').hidden = false; box.querySelector('h2').focus();
@@ -443,22 +448,29 @@ function startScreen() {
   busy = false; const old = load(saveKey(), null), ok = old?.v === 1;
   G = ok ? old : fresh(choice); enter(); $('hud').hidden = $('tip').hidden = true;
   $('keep').hidden = !ok; if (ok) $('keep').textContent = `Continue with the ${NAME[lead()].toLowerCase()}`; $('play').textContent = ok ? 'Start a new walk' : 'Start'; $('play').className = ok ? '' : 'main';
-  $('player').textContent = B.who; $('start').hidden = false; choose(ok ? old.leader : choice);
+  $('player').textContent = B.who; $('start').hidden = $('who').hidden = false; $('how').hidden = true; choose(ok ? old.leader : choice);
 }
 function choose(k) { choice = k; for (const b of $('pick').children) b.ariaPressed = String(b.dataset.v === k); $('why').textContent = WHY[k]; }
 for (const k in WHY) { const b = document.createElement('button'); b.dataset.v = k; b.innerHTML = `<img src="art/${k}-scene.webp" alt="" width="300" height="300"><b>${NAME[k]}</b>`; b.addEventListener('click', () => choose(k)); $('pick').append(b); }
 function go() { $('start').hidden = true; $('hud').hidden = false; $('tip').hidden = G.steps >= 4; hud(); canvas.focus({ preventScroll: true }); }
-$('keep').addEventListener('click', go);
-$('play').addEventListener('click', async () => {
-  G = fresh(choice); enter(); go(); me.dir = 'right'; event('start');
+// The second page of the start screen: how hard this walk will be. It cannot be changed until the next walk.
+let level = LEVEL[load('dim-level', '')] ? load('dim-level', '') : 'normal', then = null;
+for (const k in LEVEL) { const b = document.createElement('button'), t = document.createElement('b'), d = document.createElement('small'); b.dataset.v = k; t.textContent = LEVEL[k][0]; d.textContent = LEVEL[k][1]; b.append(t, d); b.addEventListener('click', () => pickLevel(k)); $('levels').append(b); }
+function pickLevel(k) { level = k; for (const b of $('levels').children) b.ariaPressed = String(b.dataset.v === k); }
+function askLevel(f) { then = f; $('who').hidden = true; $('how').hidden = false; pickLevel(level); $('how').querySelector('h2').focus(); }
+$('back').addEventListener('click', () => { $('who').hidden = false; $('how').hidden = true; });
+$('ready').addEventListener('click', () => { store('dim-level', level); then(); });
+$('keep').addEventListener('click', () => LEVEL[G.mode] ? go() : askLevel(() => { G.mode = level; event('level-' + level); go(); })); // walks saved before there was a choice
+$('play').addEventListener('click', () => askLevel(async () => {
+  G = fresh(choice, level); enter(); go(); me.dir = 'right'; event('start');
   $('tip').hidden = true;
   await talk([['elder', 'The heater ran all night and we are still cold. It is dying.'], ['elder', 'One of my pups went north to look for help and has not come back. Will you go after it?']]);
   $('tip').hidden = G.steps >= 4;
-});
+}));
 $('player').addEventListener('click', () => { B.setPlayer(B.who === 'Player 1' ? 'Player 2' : 'Player 1'); startScreen(); });
 $('menu').addEventListener('click', () => {
   if (busy) return; const f = B.fights().filter(x => x.result !== 'restarted'), w = f.filter(x => x.result === 'won').length;
-  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and found ${G.friends.length} of 6 animals.${f.length ? ` You won ${w} of ${f.length} fights.` : ''} The game saves by itself on this phone.`; $('dMenu').showModal();
+  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and found ${G.friends.length} of 6 animals. This walk is on ${LEVEL[G.mode][0]}.${f.length ? ` You won ${w} of ${f.length} fights.` : ''} The game saves by itself on this phone.`; $('dMenu').showModal();
 });
 $('mClose').addEventListener('click', () => $('dMenu').close());
 $('mRules').addEventListener('click', () => { $('dMenu').close(); B.rules(); });
