@@ -92,7 +92,7 @@ function draw() {
   $('end').classList.toggle('glow', !busy && s.status === 'playing' && animals(s).every(a => a.moved && a.acted));
   const u = pick && byId(s, pick);
   popup(u);
-  $('undo').disabled = busy || !history.length; $('end').disabled = $('again').disabled = busy;
+  $('undo').disabled = busy || !history.length; $('end').disabled = $('again').disabled = $('swap').disabled = busy;
   say(u);
 }
 // The skill button floats beside the chosen animal, level with it. The tiles beside a hexagon sit half a tile
@@ -342,7 +342,7 @@ async function endTurn() {
   if (s.status !== 'playing') finish();
 }
 // Buttons and taps are off while an animation runs.
-function lock() { $('skill').hidden = true; ['undo', 'again', 'end'].forEach(i => $(i).disabled = true); tiles.forEach(b => { b.classList.remove('can', 'aim'); b.querySelector('i')?.remove(); }); }
+function lock() { $('skill').hidden = true; ['undo', 'again', 'swap', 'end'].forEach(i => $(i).disabled = true); tiles.forEach(b => { b.classList.remove('can', 'aim'); b.querySelector('i')?.remove(); }); }
 
 // Records: kept on this phone, and shared through the page's database when it is available.
 function record(result) {
@@ -369,7 +369,10 @@ function finish() {
   $('endT').textContent = won ? 'You won' : 'You lost';
   const next = Math.min(5, Math.max(1, s.level + (won ? 1 : -1)));
   $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'Every otter is safe.', hold: 'The heater is still running.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'An otter had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}.` + (WORLD ? '' : ` The next fight is level ${next}.`);
-  if (WORLD) { $('next').textContent = won ? 'Go on' : 'Try again'; $('backToMap').hidden = won; }
+  if (WORLD) {
+    $('next').textContent = won ? 'Go on' : 'Try again'; $('backToMap').hidden = won; $('swapEnd').hidden = won || !canSwap();
+    if (!won) { $('endP').textContent += ' Try again gives you the same board at the same difficulty.'; fight.lost?.(); }
+  }
   document.querySelectorAll('#qHard button,#qMore button').forEach(b => b.ariaPressed = 'false');
   setTimeout(() => { if (s.status !== 'playing' && !$('dEnd').open) $('dEnd').showModal(); }, 500);
 }
@@ -449,7 +452,8 @@ for (const k of TEAM) {
 }
 function drawTeam() {
   const used = cost(team);
-  $('tGoal').textContent = GOAL[plan[0]]; $('tLevel').textContent = WORLD ? 'Choose your team' : 'Choose your team for level ' + plan[1]; $('tWho').textContent = who;
+  $('tGoal').textContent = GOAL[plan[0]]; $('tLevel').textContent = swap ? 'Same fight and board, from turn 1' : WORLD ? 'Choose your team' : 'Choose your team for level ' + plan[1];
+  $('tWho').hidden = WORLD || Boolean(swap); $('go').textContent = swap ? 'Restart fight' : 'Start fight'; $('keepTeam').hidden = !swap; $('keepTeam').textContent = s.status === 'playing' ? 'Keep fighting' : 'Back'; $('tWho').textContent = who;
   for (const b of $('cards').children) {
     const met = !fight || fight.have.includes(b.dataset.v);
     b.classList.toggle('unmet', !met); b.disabled = !met; b.querySelector('b').textContent = met ? NAMES[b.dataset.v] : 'Not met yet';
@@ -463,12 +467,25 @@ function drawTeam() {
   $('go').disabled = !team.length;
 }
 $('tWho').addEventListener('click', () => setPlayer(who === 'Player 1' ? 'Player 2' : 'Player 1'));
-$('go').addEventListener('click', () => $('dTeam').close());
-$('dTeam').addEventListener('cancel', e => { if (!team.length) e.preventDefault(); });
+$('go').addEventListener('click', () => $('dTeam').close('go'));
+$('dTeam').addEventListener('cancel', e => { if (!team.length && !swap) e.preventDefault(); });
 $('dTeam').addEventListener('close', () => {
+  const old = swap, go = $('dTeam').returnValue === 'go'; swap = null; $('dTeam').returnValue = '';
+  if (old && !go) { team = old; if (s.status !== 'playing') $('dEnd').showModal(); return; }
   if (!team.length) return askTeam();
+  if (old && shown && s.status === 'playing') record('restarted');
   store(KEY + 'team-' + who, team); start(...plan, team, fight?.setup); intro();
 });
+// Change team: the same fight on the same board with other animals. swap holds the old team until the choice is made.
+let swap = null, swapping = false;
+const canSwap = () => !fight || cost(fight.have) > RULES.points;
+function changeTeam() { plan = [s.goal, s.level, s.seed]; team = [...s.team]; swap = [...s.team]; askTeam(); }
+$('swap').addEventListener('click', () => {
+  if (busy) return;
+  if (!canSwap()) return say(null, 'Every animal you have met is already in this fight.');
+  changeTeam();
+});
+$('keepTeam').addEventListener('click', () => $('dTeam').close());
 // Shows the goal before a new fight.
 const INTRO = 1300;
 async function intro() {
@@ -507,7 +524,12 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => { if (teamDue) askTeam(); }));
 $('again').addEventListener('click', () => { if (shown && s.status === 'playing') record('restarted'); start(s.goal, s.level, s.seed, s.team, s.setup); });
 $('next').addEventListener('click', () => $('dEnd').close());
-$('dEnd').addEventListener('close', () => { if (!WORLD) return startNext(); if (s.status === 'won' || leaving) return leave(); fight.seed = null; begin(); });
+$('dEnd').addEventListener('close', () => {
+  if (!WORLD) return startNext();
+  if (s.status === 'won' || leaving) return leave();
+  if (swapping) { swapping = false; return changeTeam(); }
+  start(s.goal, s.level, s.seed, s.team, s.setup); intro(); // Try again: the same board, level and team
+});
 // Long dialogs are split into pages, so nothing has to be scrolled to reach a button.
 function openPages(id, last, page = 0) {
   const d = $(id), all = d.querySelectorAll('section'), back = d.querySelector('[data-back]'), next = d.querySelector('[data-next]');
@@ -538,9 +560,11 @@ function begin() {
 }
 function leave() { const done = fight.done, r = { status: s.status === 'playing' ? 'left' : s.status, alive: animals(s).filter(a => a.kind !== 'otter').length, team: s.team.length, turns: s.turn }; $('dEnd').close(); leaving = false; s.status = 'over'; fight = null; done(r); }
 if (WORLD) {
-  const b = document.createElement('button'); b.id = 'backToMap'; b.textContent = 'Back to the map'; b.style.marginTop = '8px';
+  const b = document.createElement('button'); b.id = 'backToMap'; b.textContent = 'Back to the map';
   b.addEventListener('click', () => { leaving = true; $('dEnd').close(); });
-  $('next').after(b); $('recs').textContent = 'Leave'; $('qMore').parentElement.hidden = true; $('tWho').hidden = true;
+  const c = document.createElement('button'); c.id = 'swapEnd'; c.textContent = 'Change team';
+  c.addEventListener('click', () => { swapping = true; $('dEnd').close(); });
+  const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px'; row.append(c, b); $('next').after(row); $('recs').textContent = 'Leave'; $('qMore').parentElement.hidden = true;
   window.Battle = {
     NAMES, clock, load, store, fights: () => all().filter(x => x.player === who),
     get who() { return who; }, setPlayer, rules: () => openPages('dHelp', 'Close'),
@@ -563,6 +587,6 @@ const boot = d => {
 if (!WORLD) hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
 window.claude?.use?.('db').then(x => {
   if (!x) return; db = x; push(); if (WORLD) window.Battle.db = x;
-  db.collection('fights').onSnapshot(q => { remote = q.docs.map(d => ({ ...d.data(), id: d.id })); if ($('dRec').open) showRecords(); if (!WORLD && (teamDue || $('dTeam').open) && !mineLocal() && mine().length) startNext(); }, () => {});
+  db.collection('fights').onSnapshot(q => { remote = q.docs.map(d => ({ ...d.data(), id: d.id })); if ($('dRec').open) showRecords(); if (!WORLD && !swap && (teamDue || $('dTeam').open) && !mineLocal() && mine().length) startNext(); }, () => {});
 }).catch(() => {});
 }

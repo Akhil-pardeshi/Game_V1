@@ -100,6 +100,7 @@ button[aria-pressed=true]{background:var(--go);box-shadow:inset 0 0 0 2px var(--
 #say{min-height:44px;margin:0;color:var(--ink)}
 #say b{font-size:20px}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+main .row button{flex:1 1 auto;padding:0 8px;white-space:nowrap}#qHard button{padding:0 6px}
 dialog{border:0;border-radius:16px;background:var(--deep);color:var(--ink);width:min(440px,calc(100% - 32px));max-height:calc(100dvh - 16px);padding:16px;overflow:hidden}
 dialog[open]{display:flex;flex-direction:column}
 dialog>:not(.body){flex:none}
@@ -119,7 +120,7 @@ small{font-size:14px;color:var(--soft)}
 <header><h1><span id="goal"></span><span id="turn"></span></h1><button id="help">Rules</button><button id="recs">Records</button></header>
 <div id="wrap"><div id="board" role="group" aria-label="Battle board"><div id="tiles"></div><div id="units"></div><div id="fx"></div><div id="intro" hidden></div></div><button id="skill" hidden></button></div>
 <p id="say" aria-live="polite"></p>
-<div class="row"><button id="undo">Undo</button><button id="again">Restart</button><button id="end" class="main">End turn</button></div>
+<div class="row"><button id="undo">Undo</button><button id="again">Restart</button><button id="swap">Change team</button><button id="end" class="main">End turn</button></div>
 </main>
 <dialog id="dHelp"><h2 tabindex="-1" autofocus>How to play</h2>
 <div class="body">
@@ -139,7 +140,7 @@ small{font-size:14px;color:var(--soft)}
 <dialog id="dTeam" aria-label="Choose your team"><header><h2 tabindex="-1" autofocus><span id="tLevel"></span><i id="tGoal"></i></h2><button id="tWho" ></button></header>
 <div class="body"><div id="cards"></div><div id="bar"></div><p id="points"></p>
 <p id="tAbout" aria-live="polite"></p></div>
-<button class="main" id="go">Start fight</button></dialog>
+<div class="row foot"><button id="keepTeam" hidden></button><button class="main" id="go">Start fight</button></div></dialog>
 <dialog id="dEnd"><h2 id="endT"></h2><div class="body"><p id="endP"></p>
 <fieldset><legend>How hard was it?</legend><div class="row" id="qHard"><button data-v="too easy">Too easy</button><button data-v="about right">About right</button><button data-v="too hard">Too hard</button></div></fieldset>
 <fieldset><legend>Do you want another fight?</legend><div class="row" id="qMore"><button data-v="yes">Yes</button><button data-v="no">No</button></div></fieldset>
