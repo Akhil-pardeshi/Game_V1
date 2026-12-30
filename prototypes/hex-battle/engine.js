@@ -6,8 +6,8 @@ const DIRS = [[-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1], [0, -1]]; // up, then c
 const height = (r, c) => r + c / 2; // how far down the board a tile is, in tiles
 const RULES = {
   version: 'hex2', maxRubble: 2, points: 6,
-  turns: { break: 10, rescue: 10, hold: 10 },
-  extra: { break: 0, rescue: 1, hold: 1 }, // more drones than the level says, because animals reach about 40% more tiles than on squares
+  turns: { break: 10, rescue: 10, hold: 10, escort: 10 },
+  extra: { break: 0, rescue: 1, hold: 1, escort: 0 }, // more drones than the level says, because animals reach about 40% more tiles than on squares
   // Size is what an animal costs when you choose a team.
   ferret: { size: 1, hp: 3, move: 4, hit: 1, side: 1, back: 2 },
   armadillo: { size: 1, hp: 3, move: 3, hit: 1, side: 1, back: 1, armor: 1 },
@@ -16,6 +16,7 @@ const RULES = {
   gorilla: { size: 3, hp: 6, move: 2, hit: 2, side: 1, back: 1 },
   tiger: { size: 3, hp: 5, move: 3, hit: 2, side: 1, back: 1 },
   otter: { size: 1, hp: 3, move: 2 },
+  mole: { size: 1, hp: 5 }, // the miner of an escort. It walks by itself, 1 tile a turn, or 2 with a friend beside it.
   beam: { hp: 4, move: 3, hit: 2, range: 5 },
   burst: { hp: 5, move: 2, hit: 2 },
   ram: { hp: 3, move: 2, hit: 2, range: 4 },
@@ -38,30 +39,34 @@ const MODES = {
     break: { start: 3, cap: 4, every: 2, tough: 0, box: 16 },
     rescue: { start: 3, cap: 3, every: 3, tough: 0, otters: 2, net: 1 },
     hold: { start: 4, cap: 5, every: 2, tough: 0, heater: 6 },
+    escort: { start: 3, cap: 3, every: 3, tough: 0, miner: 7, rocks: 2, rock: 2 },
   },
   normal: {
     first: { start: 3, cap: 3, every: 3, tough: 0, otters: 1, net: 2 },
     break: { start: 4, cap: 5, every: 1, tough: 1, box: 20 },
     rescue: { start: 4, cap: 5, every: 2, tough: 1, otters: 2, net: 1 },
     hold: { start: 5, cap: 7, every: 1, tough: 2, heater: 5 },
+    escort: { start: 4, cap: 6, every: 1, tough: 1, miner: 5, rocks: 4, rock: 3 },
   },
   hard: {
     first: { start: 3, cap: 4, every: 2, tough: 1, otters: 1, net: 2 },
     break: { start: 5, cap: 7, every: 1, tough: 2, box: 28, power: 1 },
     rescue: { start: 5, cap: 7, every: 1, tough: 2, otters: 2, net: 2, power: 1 },
     hold: { start: 6, cap: 8, every: 1, tough: 2, heater: 4, power: 1 },
+    escort: { start: 6, cap: 8, every: 1, tough: 2, miner: 4, rocks: 4, rock: 3, power: 1 },
   },
   expert: {
     first: { start: 3, cap: 4, every: 2, tough: 1, otters: 1, net: 2, power: 1 },
     break: { start: 6, cap: 8, every: 1, tough: 3, box: 32, power: 1, speed: 1 },
     rescue: { start: 6, cap: 8, every: 1, tough: 3, otters: 2, net: 2, power: 1, speed: 1 },
     hold: { start: 7, cap: 9, every: 1, tough: 3, heater: 4, power: 1, speed: 1 },
+    escort: { start: 6, cap: 8, every: 1, tough: 3, miner: 4, rocks: 4, rock: 4, power: 1, speed: 1 },
   },
 };
-const GOALS = ['break', 'rescue', 'hold'];
+const GOALS = ['break', 'rescue', 'hold', 'escort'];
 const TEAM = ['ferret', 'armadillo', 'eagle', 'beaver', 'gorilla', 'tiger'];
 // A fight on the world map can bring its own numbers instead of a level's.
-const setupOf = s => { if (s.setup) return s.setup; const l = RULES.levels[s.level - 1], n = RULES.extra[s.goal]; return { ...l, start: l.start + n, cap: l.cap + n }; };
+const setupOf = s => { if (s.setup) return s.setup; const l = RULES.levels[s.level - 1], n = RULES.extra[s.goal]; return { miner: 5, rocks: 3, rock: 2, ...l, start: l.start + n, cap: l.cap + n }; };
 const cost = team => team.reduce((n, k) => n + RULES[k].size, 0);
 
 const key = (r, c) => r + ',' + c;
@@ -81,7 +86,8 @@ const unitAt = (s, r, c) => s.units.find(u => u.hp > 0 && u.r === r && u.c === c
 const byId = (s, id) => s.units.find(u => u.id === id);
 const animals = s => s.units.filter(u => u.side === 'you' && u.hp > 0);
 const drones = s => s.units.filter(u => u.side === 'foe' && u.hp > 0);
-const free = (s, r, c) => inside(r, c) && !solid(s, r, c) && !unitAt(s, r, c);
+const isGate = (s, r, c) => Boolean(s.gate) && same(s.gate, r, c); // where the miner is going. Only the miner may stand there.
+const free = (s, r, c) => inside(r, c) && !solid(s, r, c) && !unitAt(s, r, c) && !isGate(s, r, c);
 function random(s) { s.rng = (Math.imul(s.rng, 1664525) + 1013904223) >>> 0; return ((s.rng >>> 8) % 65536) / 65536; }
 const choice = (s, list) => list[Math.floor(random(s) * list.length)];
 
@@ -98,7 +104,7 @@ function makeBoard(s) {
     }
     const open = (r, c) => DIRS.filter(d => inside(r + d[0], c + d[1]) && !isWall(s, r + d[0], c + d[1])).length;
     const pick = (from, to, c1, c2, sides) => { const o = between(from, to).filter(([r, c]) => c >= c1 && c <= c2 && !isWall(s, r, c) && open(r, c) >= sides); return o.length ? choice(s, o) : null; };
-    const spot = s.goal === 'break' ? pick(1, 2, 1, 5, 5) : s.goal === 'rescue' ? pick(0, 1, 0, 6, 3) : pick(4, 5, 1, 5, 5);
+    const spot = s.goal === 'break' ? pick(1, 2, 1, 5, 5) : s.goal === 'rescue' ? pick(0, 1, 0, 6, 3) : s.goal === 'escort' ? pick(0, .5, 1, 5, 3) : pick(4, 5, 1, 5, 5);
     const t1 = pick(4, 5, 0, 6, 3), t2 = pick(0, 2, 0, 6, 3);
     if (!spot || !t1 || !t2 || s.walls.length < 8 || s.walls.length > 12 || [t1, t2].some(t => same(t, ...spot))) continue;
     // Every open tile must be reachable on foot, without passing the goal piece.
@@ -136,6 +142,16 @@ function newBattle(goal = 'break', level = 1, seed = 1, team = ['ferret', 'goril
     }
   }
   if (goal === 'hold') s.units.push({ id: 'heater', kind: 'heater', side: 'home', r: spot[0], c: spot[1], hp: l.heater, max: l.heater, dir: 0 });
+  if (goal === 'escort') {
+    s.gate = spot;
+    const c = choice(s, [0, 2, 4, 6]);
+    s.units.push({ id: 'miner', kind: 'mole', side: 'home', r: 7 - c / 2, c, hp: l.miner, max: l.miner, dir: 0 });
+    // Each rock falls on the miner's best path, so there is always something to dig or walk around.
+    for (let i = 0; i < l.rocks; i++) {
+      const way = minerWay(s).slice(1, -1).filter(([r, c]) => free(s, r, c));
+      if (way.length) { const [r, c] = choice(s, way); s.units.push({ id: 'rock' + i, kind: 'rock', side: 'rock', r, c, hp: l.rock, max: l.rock, dir: 0 }); }
+    }
+  }
   for (let i = 0; i < l.start; i++) { const p = arrival(s, 2); if (p) addDrone(s, ...p); }
   aimAll(s);
   return s;
@@ -143,6 +159,45 @@ function newBattle(goal = 'break', level = 1, seed = 1, team = ['ferret', 'goril
 function arrival(s, lastRow) {
   const o = CELLS.filter(([r, c]) => height(r, c) <= lastRow && free(s, r, c));
   return o.length ? choice(s, o) : null;
+}
+
+// The way the miner takes to the gate, from the next tile on. Rocks cost the turns it takes to dig them, and a tile with
+// a drone on it is only used when there is no other way.
+function minerWay(s) {
+  const m = byId(s, 'miner'), best = { [key(m.r, m.c)]: 0 }, from = {}, todo = [[m.r, m.c]];
+  while (todo.length) {
+    todo.sort((a, b) => best[key(...b)] - best[key(...a)]);
+    const [r, c] = todo.pop();
+    if (isGate(s, r, c)) { const way = []; for (let p = [r, c]; p; p = from[key(...p)]) way.unshift(p); return way.slice(1); }
+    for (const [a, b] of DIRS) {
+      const x = r + a, y = c + b; if (!inside(x, y) || isWall(s, x, y)) continue;
+      const u = unitAt(s, x, y), n = best[key(r, c)] + 1 + (u ? { rock: u.hp, foe: 6, you: .5 }[u.side] || 0 : rubbleAt(s, x, y) >= 0 ? 1 : 0);
+      if (n < (best[key(x, y)] ?? 1e9) - 1e-9) { best[key(x, y)] = n; from[key(x, y)] = [r, c]; todo.push([x, y]); }
+    }
+  }
+  return [];
+}
+// What the miner will do after the drones have acted, if nothing changes: walk, dig, or wait.
+const helped = s => { const m = byId(s, 'miner'); return animals(s).some(a => dist(a, m) === 1); };
+function minerPlan(s) {
+  const way = minerWay(s), route = []; let end = 0;
+  for (const [r, c] of way.slice(0, helped(s) ? 2 : 1)) {
+    const u = unitAt(s, r, c);
+    if (u?.side === 'rock' || rubbleAt(s, r, c) >= 0) { if (!route.length) return { way, route: [], dig: [r, c] }; break; }
+    if (u?.side === 'foe') break;
+    route.push([r, c]); if (!u) end = route.length; // it can pass a friend, but not stop on the same tile
+  }
+  return { way, route: route.slice(0, end), dig: null };
+}
+function minerWalk(s) {
+  const log = [], m = byId(s, 'miner'); if (s.goal !== 'escort' || s.status !== 'playing') return log;
+  const { route, dig } = minerPlan(s);
+  if (dig) {
+    const u = unitAt(s, ...dig), i = rubbleAt(s, ...dig); log.push({ type: 'dig', id: m.id, to: dig });
+    if (u) hurt(s, u, 1, log); else s.rubble.splice(i, 1);
+  } else if (route.length) { log.push({ type: 'walk', id: m.id, route: [[m.r, m.c], ...route] }); [m.r, m.c] = route.at(-1); }
+  settle(s);
+  return log;
 }
 
 // Tiles a unit can end on, with the route to each.
@@ -179,7 +234,7 @@ function angle(a, t) {
 }
 function damage(a, t) { const k = RULES[a.kind], g = angle(a, t); return k.hit + (g === 'front' ? 0 : k[g]); }
 // Enemies next to the unit, and a trapped otter it can free.
-const strikes = (s, u) => u.kind === 'otter' ? [] : s.units.filter(t => t.hp > 0 && ['foe', 'box', 'net'].includes(t.side) && dist(u, t) === 1);
+const strikes = (s, u) => u.kind === 'otter' ? [] : s.units.filter(t => t.hp > 0 && ['foe', 'box', 'net', 'rock'].includes(t.side) && dist(u, t) === 1);
 
 function skillTargets(s, u) {
   if (u.kind === 'eagle') return s.units.filter(t => t.hp > 0 && t !== u && ['foe', 'you'].includes(t.side) && !(RULES[t.kind].size > 1) && dist(u, t) === 1 && drops(s, u, t).length).map(t => [t.r, t.c]);
@@ -201,8 +256,8 @@ function skillTargets(s, u) {
     const r = u.r + dr * i, c = u.c + dc * i;
     if (!inside(r, c) || solid(s, r, c)) break;
     const t = unitAt(s, r, c);
-    if (t) { if (['foe', 'box'].includes(t.side) && i > 1) out.push([r, c]); break; }
-    out.push([r, c]);
+    if (t) { if (['foe', 'box', 'rock'].includes(t.side) && i > 1) out.push([r, c]); break; }
+    if (!isGate(s, r, c)) out.push([r, c]);
   }
   return out;
 }
@@ -228,6 +283,8 @@ function settle(s) {
   for (const o of pups) if (o.side === 'you' && o.hp > 0 && isExit(o.r, o.c)) { o.side = 'safe'; o.exit = [o.r, o.c]; o.r = -9; }
   if (s.goal === 'break' && byId(s, 'box').hp <= 0) s.status = 'won';
   else if (s.goal === 'hold' && byId(s, 'heater').hp <= 0) s.status = 'lost-heater';
+  else if (s.goal === 'escort' && byId(s, 'miner').hp <= 0) s.status = 'lost-miner';
+  else if (s.goal === 'escort' && isGate(s, byId(s, 'miner').r, byId(s, 'miner').c)) s.status = 'won';
   else if (pups.some(o => o.hp <= 0)) s.status = 'lost-otter';
   else if (pups.length && pups.every(o => o.side === 'safe')) s.status = 'won';
   else if (!animals(s).some(a => a.kind !== 'otter')) s.status = 'lost-team';
@@ -320,7 +377,7 @@ function burn(s) {
 function droneMove(s, d, planned) {
   const from = [d.r, d.c], spots = [from, ...Object.keys(reach(s, d)).map(k => k.split(',').map(Number))];
   const pups = s.units.filter(u => u.kind === 'otter' && u.hp > 0 && u.side !== 'safe');
-  const focus = byId(s, 'heater') || byId(s, 'box') || pups.find(o => o.side === 'you') || pups[0], prey = [...animals(s), ...(s.goal === 'hold' ? [focus] : [])];
+  const focus = byId(s, 'heater') || byId(s, 'miner') || byId(s, 'box') || pups.find(o => o.side === 'you') || pups[0], prey = [...animals(s), ...(['hold', 'escort'].includes(s.goal) ? [focus] : [])];
   let best = null;
   for (const [r, c] of spots) {
     d.r = r; d.c = c;
@@ -334,7 +391,7 @@ function droneMove(s, d, planned) {
         if (s.turn === 1 && h.side === 'home' && planned[h.id]) { v -= 12; continue; }
         const left = h.hp - (planned[h.id] || 0), hit = blow(d, h);
         if (h.side === 'you' || h.side === 'home') v += (left <= 0 ? 2 : 10 + (left <= hit ? 4 : 0)) + (h.kind === 'otter' || h.side === 'home' ? 3 : 0);
-        else v -= 12;
+        else v -= h.side === 'rock' ? 1 : 12;
       }
       v += v > 5 ? near * .2 : -near;
       v -= dist(d, focus) * (s.goal === 'break' ? .4 : .1);
@@ -365,4 +422,4 @@ function nextTurn(s) {
   const l = setupOf(s);
   if (s.turn % l.every === 0 && drones(s).length < l.cap && s.turn < RULES.turns[s.goal]) s.pad = arrival(s, 3);
 }
-if (typeof module !== 'undefined') module.exports = { RULES, MODES, GOALS, TEAM, cost, burn, blow, ROWS, COLS, DIRS, CELLS, steps, height, isExit, isWall, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };
+if (typeof module !== 'undefined') module.exports = { RULES, MODES, GOALS, minerWay, minerPlan, minerWalk, isGate, helped, TEAM, cost, burn, blow, ROWS, COLS, DIRS, CELLS, steps, height, isExit, isWall, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };

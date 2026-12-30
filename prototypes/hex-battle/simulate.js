@@ -7,15 +7,17 @@ function endTurn(s) {
   E.burn(s);
   for (const d of E.drones(s)) if (d.hp > 0 && s.status === 'playing') E.fire(s, d);
   if (s.status === 'playing') E.arrive(s);
+  if (s.goal === 'escort') E.minerWalk(s);
 }
 function score(s) { // what the board looks like after the drones have acted
   s = copy(s); endTurn(s);
   if (s.status === 'won') return 1e4;
   if (s.status !== 'playing') return -1e4;
-  const a = E.animals(s), box = E.byId(s, 'box'), heater = E.byId(s, 'heater'), pups = s.units.filter(u => u.kind === 'otter');
+  const a = E.animals(s), box = E.byId(s, 'box'), heater = E.byId(s, 'heater'), miner = E.byId(s, 'miner'), pups = s.units.filter(u => u.kind === 'otter');
   let v = a.length * 5 + a.reduce((n, u) => n + u.hp * 2, 0) - E.drones(s).reduce((n, d) => n + d.hp + 2, 0);
   if (box) v -= box.hp * 4 + a.reduce((n, u) => n + E.dist(u, box), 0) * .5;
   if (heater) v += heater.hp * 5;
+  if (miner) v += miner.hp * 5 - E.minerWay(s).length * 5;
   for (const o of pups) { if (o.side === 'safe') v += 60; else if (o.side === 'you') v += 25 - 4 * (E.height ? 7 - E.height(o.r, o.c) : 7 - o.r); else v -= o.net * 6 + Math.min(...a.map(u => E.dist(u, o))) * 2; }
   return v;
 }
