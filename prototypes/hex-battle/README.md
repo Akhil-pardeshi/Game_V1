@@ -6,6 +6,7 @@ Open `index.html` in a browser. There is no build step.
 
 - `engine.js`: battle rules and numbers. To tune a fight, change `RULES` and raise `RULES.version`.
 - `game.js`: the board, taps, animations and fight records. `../small-world` uses it too.
+- `art-source/`: the miner and the fallen rock, painted with the tools in `../battle-test/art-source`. `node render.js outdir` makes the PNGs, which were then cropped and saved as 240 pixel webp.
 - `simulate.js`: a simple computer player. `node simulate.js [engine.js] [fights per level] [goal] [level]` also accepts the square engine, so the two can be compared.
 
 ## Choices made for hexagons
@@ -26,3 +27,26 @@ Share of fights the computer player wins with the ferret, eagle and gorilla (80 
 | | Hexagons | 91% | 68% | 59% | 28% | 24% |
 | Survival mode | Squares | 84% | 76% | 71% | 71% | 61% |
 | | Hexagons | 85% | 80% | 78% | 69% | 55% |
+
+## Difficulties
+
+`MODES` in `engine.js` holds the numbers for Easy, Normal, Hard and Expert. Drones can now also do more damage (`power`) and move farther (`speed`). Akhil and Ankita won 18 of 19 fights at levels 3 to 5, with nearly every animal left standing, so Normal is close to those levels and Hard and Expert go beyond them.
+
+Share of fights a careful computer player wins (36 to 48 fights each, with teams the players used). People do better than it does, so read it only as a comparison:
+
+| | Easy | Normal | Hard | Expert |
+| --- | --- | --- | --- | --- |
+| First rescue (2 or 3 animals) | 90% | 88% | 70% | 44% |
+| Break the signal box | 100% | 92% | 50% | 36% |
+| Rescue survivors | 83% | 75% | 42% | 28% |
+| Survival mode | 100% | 97% | 81% | 50% |
+| Escort the miner | 100% | 88% | 71% | 55% |
+
+## Escort the miner (2026-12-30)
+
+The goal of its own for Burrow Cities, the second land. On this page you now pick the goal and the difficulty of each fight. The small world does not use it yet.
+
+- A mole miner walks to the gate at the top by itself, after the drones have acted: 1 tile a turn, or 2 with a friend beside it. Dots show its path, and the yellow ones show where it goes this turn (`minerPlan`).
+- Rocks fall on its best path. It digs 1 health a turn, and animals can strike them. The gorilla's rubble hits them too.
+- Drones aim at it as they aim at a heater. It cannot be lifted, pushed or healed.
+- The fight is lost when the miner falls or turn 10 ends.

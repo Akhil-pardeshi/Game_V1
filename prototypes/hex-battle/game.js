@@ -2,8 +2,9 @@
 const $ = id => document.getElementById(id);
 // The same battle also runs inside the small world (prototypes/small-world), which starts each fight itself.
 const WORLD = 'world' in document.body.dataset, KEY = WORLD ? 'dim-' : 'hex-';
-const NAMES = { ferret: 'Ferret', armadillo: 'Armadillo', eagle: 'Eagle', beaver: 'Beaver', gorilla: 'Gorilla', tiger: 'Tiger', otter: 'Otter', beam: 'Beam drone', burst: 'Burst drone', ram: 'Ram drone', box: 'Signal box', heater: 'Heater' };
-const GOAL = { break: 'Break the signal box', rescue: 'Rescue survivors', hold: 'Survival mode' };
+const NAMES = { ferret: 'Ferret', armadillo: 'Armadillo', eagle: 'Eagle', beaver: 'Beaver', gorilla: 'Gorilla', tiger: 'Tiger', otter: 'Otter', beam: 'Beam drone', burst: 'Burst drone', ram: 'Ram drone', box: 'Signal box', heater: 'Heater', mole: 'Miner', rock: 'Fallen rock' };
+const GOAL = { break: 'Break the signal box', rescue: 'Rescue survivors', hold: 'Survival mode', escort: 'Escort the miner' };
+const MODE = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
 // Used on the team screen and in the rules.
 const ELEMENT = { ferret: 'Space', armadillo: 'Earth', eagle: 'Wind', beaver: 'Water', gorilla: 'Earth', tiger: 'Fire' };
 const ABOUT = {
@@ -18,6 +19,7 @@ const AIM = {
   break: () => `Break the box before turn ${RULES.turns.break} ends. More drones keep coming, so beating them does not win.`,
   rescue: () => `Cut every otter loose and get them all to the green tiles at the bottom before turn ${RULES.turns.rescue} ends.`,
   hold: () => `Protect the heater until turn ${RULES.turns.hold} ends. The drones will go for it.`,
+  escort: () => `Get the miner to the gate at the top before turn ${RULES.turns.escort} ends. It follows the dots by itself: 1 tile a turn, or 2 with a friend beside it.`,
 };
 // Painted pictures in art/: a head for the board, and a scene for each animal on the team screen.
 const ART = Object.fromEntries(Object.keys(NAMES).map(k => [k, `<image href="art/${k}.webp" y="-4" width="100" height="100"/>`]));
@@ -27,10 +29,24 @@ const wait = ms => new Promise(r => setTimeout(r, matchMedia('(prefers-reduced-m
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
+// Buttons with a picture instead of a word. The word stays as the label for screen readers and as a hint under the mouse.
+const ICON = {
+  undo: '<path d="M8 4L3.5 8.5L8 13"/><path d="M4 8.5H14.5A5.75 5.75 0 0 1 14.5 20H8"/>',
+  again: '<path d="M19.8 14A8 8 0 1 1 18.2 6.9"/><path d="M19 2.5V7.5H14"/>',
+  leave: '<path d="M13 3.5H5.5V20.5H13"/><path d="M10.5 12H21"/><path d="M17 8L21 12L17 16"/>',
+  team: '<g class="fill"><ellipse cx="7.3" cy="7" rx="1.7" ry="2.3"/><ellipse cx="12" cy="4.9" rx="1.7" ry="2.400"/><ellipse cx="16.7" cy="7" rx="1.7" ry="2.3"/><path d="M12 8.6C14.7 8.6 16.8 11 16.8 13.1C16.8 15 14.6 14.9 12 14.9S7.2 15 7.2 13.1C7.2 11 9.3 8.6 12 8.6Z"/></g><path d="M3 19H21M18 16.5L21 19L18 21.5M6 16.5L3 19L6 21.5"/>',
+  help: '<path d="M8 8.5A4 4 0 1 1 13.7 12C12.5 12.7 12 13.3 12 14.8"/><path d="M12 19.3V19.400" stroke-width="3.2"/>',
+  records: '<path d="M5 20V12M12 20V5M19 20V9"/>',
+};
+const GATE = '<svg class="arch" viewBox="0 0 100 86.6" aria-hidden="true"><path d="M24 78V44Q24 12 50 12T76 44V78H64V46Q64 25 50 25T36 46V78Z" fill="#8a6a45" stroke="#0b1a20" stroke-width="4" stroke-linejoin="round"/><path d="M36 78V46Q36 25 50 25T64 46V78Z" fill="#fff0b8"/></svg>';
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+function setIcon(b, k, name) { b.innerHTML = icon(k); b.ariaLabel = b.title = name; }
+document.querySelectorAll('[data-icon]').forEach(b => setIcon(b, b.dataset.icon, b.textContent));
+
 let els = {}, s, history, pick, mode, lifted, busy, log, shown, who = load(KEY + 'who', 'Player 1'), local = load(KEY + 'fights', []), remote = [], db = null, current = null;
 
 function start(goal, level, seed, team, setup) {
-  s = newBattle(goal, level, seed, team, setup); $('units').replaceChildren(); els = {}; history = []; pick = mode = lifted = null; busy = false; current = null;
+  s = newBattle(goal, level, seed, team, setup); $('board').dataset.goal = goal; $('units').replaceChildren(); els = {}; history = []; pick = mode = lifted = null; busy = false; current = null;
   log = { ms: 0, wrong: 0, undos: 0, tunnel: 0, behind: 0, lift: 0, rubble: 0, flame: 0, wave: 0, knock: 0, strikes: 0 }; shown = 0;
   draw();
 }
@@ -64,17 +80,19 @@ function options() {
 const useful = u => !u.acted && (strikes(s, u).length || skillTargets(s, u).length);
 const left = u => u.moved && u.acted ? ' done' : u.moved || (u.acted && u.kind !== 'otter') ? ' half' : ' ready';
 function draw() {
-  const o = options(), danger = {};
+  const o = options(), danger = {}, way = {}, going = s.goal === 'escort' && s.status === 'playing' ? minerPlan(s) : null;
+  // Dots show the miner's path. The big ones are the tiles it reaches this turn, and a pick marks a rock it digs instead.
+  if (going) { going.way.slice(0, -1).forEach(p => way[p] = 'dot'); going.route.forEach(p => way[p] = 'dot now'); if (going.dig) way[going.dig] = 'dig'; }
   if (s.status === 'playing') drones(s).filter(d => d.hp > 1 || !burning(s, d.r, d.c)).forEach(d => threat(s, d).forEach(([r, c]) => {
     const u = unitAt(s, r, c);
-    danger[r + ',' + c] = (danger[r + ',' + c] || 0) + (!u ? RULES[d.kind].hit : harms(d, u) ? blow(d, u) : 0);
+    danger[r + ',' + c] = (danger[r + ',' + c] || 0) + (!u ? RULES[d.kind].hit + (d.power || 0) : harms(d, u) ? blow(d, u) : 0);
   }));
   tiles.forEach((b, i) => {
     const [r, c] = CELLS[i], k = r + ',' + c, u = unitAt(s, r, c), aim = o.aim.some(p => p[0] === r && p[1] === c);
-    const wall = isWall(s, r, c), rub = rubbleAt(s, r, c) >= 0, pad = s.pad && same(s.pad, r, c), exit = s.goal === 'rescue' && isExit(r, c), hole = s.tunnels.some(t => t[0] === r && t[1] === c), hot = burning(s, r, c);
-    b.className = 'tile' + ' s' + ((r - c + 30) % 3) + (wall ? ' wall' : '') + (rub ? ' rubble' : '') + (hole ? ' hole' : '') + (pad ? ' pad' : '') + (exit ? ' exit' : '') + (k in danger ? ' danger' : '') + (hot ? ' hot' : '') + (o.move[k] ? ' can' : '') + (aim ? ' aim' : '');
-    b.innerHTML = `<svg viewBox="0 0 100 86.6" aria-hidden="true"><polygon points="${HEX}"/>${wall ? '<polygon class="lid" points="27,3 73,3 95,40 73,72 27,72 5,40"/>' : ''}</svg>` + (o.move[k] || aim ? '<i></i>' : '');
-    b.ariaLabel = `Column ${c + 1}, tile ${Math.floor(height(r, c)) + 1} from the top: ${u ? NAMES[u.kind] + ', ' + u.hp + ' health' : wall ? 'wall' : rub ? 'rubble' : hole ? 'tunnel' : pad ? 'a drone lands here next' : exit ? 'exit' : 'open'}${k in danger ? ', will be hit' : ''}${hot ? ', in flames' : ''}${o.move[k] ? ', can move here' : ''}${aim ? ', skill target' : ''}`;
+    const wall = isWall(s, r, c), rub = rubbleAt(s, r, c) >= 0, pad = s.pad && same(s.pad, r, c), gate = isGate(s, r, c), exit = gate || (s.goal === 'rescue' && isExit(r, c)), hole = s.tunnels.some(t => t[0] === r && t[1] === c), hot = burning(s, r, c);
+    b.className = 'tile' + ' s' + ((r - c + 30) % 3) + (wall ? ' wall' : '') + (rub ? ' rubble' : '') + (hole ? ' hole' : '') + (pad ? ' pad' : '') + (exit ? ' exit' : '') + (gate ? ' gate' : '') + (k in danger ? ' danger' : '') + (hot ? ' hot' : '') + (o.move[k] ? ' can' : '') + (aim ? ' aim' : '');
+    b.innerHTML = `<svg viewBox="0 0 100 86.6" aria-hidden="true"><polygon points="${HEX}"/>${wall ? '<polygon class="lid" points="27,3 73,3 95,40 73,72 27,72 5,40"/>' : ''}</svg>` + (gate ? GATE : '') + (way[k] ? `<em class="${way[k]}"></em>` : '') + (o.move[k] || aim ? '<i></i>' : '');
+    b.ariaLabel = `Column ${c + 1}, tile ${Math.floor(height(r, c)) + 1} from the top: ${u ? NAMES[u.kind] + ', ' + u.hp + ' health' : wall ? 'wall' : rub ? 'rubble' : hole ? 'tunnel' : pad ? 'a drone lands here next' : gate ? 'the gate' : exit ? 'exit' : 'open'}${k in way ? ", on the miner's path" : ''}${k in danger ? ', will be hit' : ''}${hot ? ', in flames' : ''}${o.move[k] ? ', can move here' : ''}${aim ? ', skill target' : ''}`;
   });
   for (const u of s.units) {
     const d = element(u), t = o.hit.includes(u), n = t ? (u.side === 'net' ? 0 : damage(byId(s, pick), u)) : ['you', 'home'].includes(u.side) && u.hp > 0 ? danger[u.r + ',' + u.c] : u.side === 'foe' && u.hp > 0 && burning(s, u.r, u.c) ? 1 : 0;
@@ -83,16 +101,17 @@ function draw() {
     d.querySelector('.hp').innerHTML = Array.from({ length: u.max }, (_, i) => `<s class="${i < u.hp ? 'on' : ''}"></s>`).join('');
     d.querySelectorAll('.tag,.face,.mesh,.ok').forEach(x => x.remove());
     if (n) d.insertAdjacentHTML('beforeend', `<span class="tag">−${n}</span>`);
+    if (going?.dig && !n && same(going.dig, u.r, u.c)) d.insertAdjacentHTML('beforeend', '<span class="tag cuts">−1</span>'); // the miner digs here this turn
     if (u.side === 'net') d.insertAdjacentHTML('beforeend', `<span class="mesh"></span>${u.net > 1 ? `<span class="tag cuts">${u.net}</span>` : ''}`);
     if (u.side === 'you' && u.moved && u.acted) d.insertAdjacentHTML('beforeend', '<span class="ok"></span>');
     if (u.side === 'foe') d.insertAdjacentHTML('beforeend', `<span class="face" style="transform:rotate(${u.dir * 60}deg)"></span>`);
   }
   $('goal').textContent = GOAL[s.goal];
-  $('turn').textContent = `Turn ${s.turn} of ${RULES.turns[s.goal]}` + (WORLD ? '' : `, level ${s.level}`);
+  $('turn').textContent = `Turn ${s.turn} of ${RULES.turns[s.goal]}` + (modeName() ? `, ${modeName()}` : '');
   $('end').classList.toggle('glow', !busy && s.status === 'playing' && animals(s).every(a => a.moved && a.acted));
   const u = pick && byId(s, pick);
   popup(u);
-  $('undo').disabled = busy || !history.length; $('end').disabled = $('again').disabled = busy;
+  $('undo').disabled = busy || !history.length; $('end').disabled = $('again').disabled = $('swap').disabled = busy;
   say(u);
 }
 // The skill button floats beside the chosen animal, level with it. The tiles beside a hexagon sit half a tile
@@ -128,7 +147,7 @@ function say(u, text) {
       if (lifted) t = `Choose where to drop the ${NAMES[byId(s, lifted).kind].toLowerCase()}.`;
       else if (mode === 'skill') t = `${SKILL[u.kind][2]}, or tap the ${NAMES[u.kind].toLowerCase()} to go back.`;
       else if (u.acted && u.moved) t = 'Done for this turn.';
-      else t = [!u.moved ? 'Tap a blue tile to move.' : 'Moved.', u.acted ? u.kind !== 'otter' && 'Action used.' : strikes(s, u).some(x => x.side === 'net') ? 'Tap the trapped otter to cut its net.' : strikes(s, u).length ? 'Tap a red target to attack.' : useful(u) ? 'Its skill is ready.' : 'Get next to an enemy to attack.'].filter(Boolean).join(' ');
+      else t = [!u.moved ? 'Tap a blue tile to move.' : 'Moved.', u.acted ? u.kind !== 'otter' && 'Action used.' : strikes(s, u).some(x => x.side === 'net') ? 'Tap the trapped otter to cut its net.' : strikes(s, u).some(x => x.side !== 'rock') ? 'Tap a red target to attack.' : strikes(s, u).length ? 'Tap a fallen rock to break it.' : useful(u) ? 'Its skill is ready.' : 'Get next to an enemy to attack.'].filter(Boolean).join(' ');
     }
   }
   $('say').textContent = '';
@@ -207,6 +226,11 @@ async function play(out) {
     el.style.transform = at(end);
     await travel(u, e.route, e.tunnel ? TIME : Math.min(TIME, 130 * (e.route.length - 1)));
     draw();
+  } else if (e.type === 'walk') {
+    el.style.transform = at(here); await travel(u, e.route, 230 * (e.route.length - 1)); draw();
+  } else if (e.type === 'dig') {
+    const hit = [here[0] + (e.to[0] - here[0]) * .4, here[1] + (e.to[1] - here[1]) * .4];
+    await Promise.all([run(el, [{ transform: at(here) }, { transform: at(hit, 'rotate(-12deg)'), offset: .3 }, { transform: at(here), offset: .5 }, { transform: at(hit, 'rotate(12deg)'), offset: .75 }, { transform: at(here) }]), later(TIME * .7, () => Promise.all([impact(out), dust(e.to)]))]);
   } else if (e.type === 'strike' || e.type === 'cut') {
     const t = byId(s, e.target), p = [t.r, t.c], hit = [here[0] + (p[0] - here[0]) * .55, here[1] + (p[1] - here[1]) * .55], back = [here[0] - (p[0] - here[0]) * .2, here[1] - (p[1] - here[1]) * .2];
     const large = RULES[u.kind].size === 3, big = large ? 1.2 : 1;
@@ -312,7 +336,7 @@ function tap(r, c) {
   if (u && o.hit.includes(u)) return doAct({ type: 'strike', id: pick, target: u.id });
   if (u?.side === 'you') { pick = pick === u.id ? null : u.id; return draw(); }
   if (o.move[r + ',' + c]) return doAct({ type: 'move', id: pick, r, c });
-  if (u) return say(null, `${NAMES[u.kind]}: ${u.hp} health. ` + ({ box: 'Break it to win.', heater: 'Keep it working.', otter: u.side === 'net' ? `Its net needs ${u.net} cut${u.net > 1 ? 's' : ''} from animals next to it.` : 'Get it to the green tiles.', beam: 'Shoots in a line and hits the first thing in the way.', burst: 'Hits all 6 tiles around it.', ram: 'Charges in a line and pushes what it hits.' })[u.kind]);
+  if (u) return say(null, `${NAMES[u.kind]}: ${u.hp} health. ` + ({ box: 'Break it to win.', heater: 'Keep it working.', mole: helped(s) ? 'With a friend beside it, it walks 2 tiles after the drones have acted.' : 'It walks 1 tile after the drones have acted, or 2 with a friend beside it.', rock: 'The miner digs away 1 a turn. Your animals can break it faster.', otter: u.side === 'net' ? `Its net needs ${u.net} cut${u.net > 1 ? 's' : ''} from animals next to it.` : 'Get it to the green tiles.', beam: 'Shoots in a line and hits the first thing in the way.', burst: 'Hits all 6 tiles around it.', ram: 'Charges in a line and pushes what it hits.' })[u.kind]);
   if (s.pad && same(s.pad, r, c) && !pick) return say(null, 'A drone lands here after this turn. Stand on it to stop it, for 1 damage, or cover it with rubble.');
   if (pick) { log.wrong++; draw(); }
 }
@@ -336,18 +360,20 @@ async function endTurn() {
       await hits; if (s !== mine) return;
     }
    }
+  if (s.goal === 'escort') { const out = minerWalk(s); if (out.length) { await play(out); await wait(80); if (s !== mine) return; } }
   if (s.status === 'playing') nextTurn(s);
   if (s.status === 'playing') { aimAll(s); draw(); await wait(300); if (s !== mine) return; }
   busy = false; draw();
   if (s.status !== 'playing') finish();
 }
 // Buttons and taps are off while an animation runs.
-function lock() { $('skill').hidden = true; ['undo', 'again', 'end'].forEach(i => $(i).disabled = true); tiles.forEach(b => { b.classList.remove('can', 'aim'); b.querySelector('i')?.remove(); }); }
+function lock() { $('skill').hidden = true; ['undo', 'again', 'swap', 'end'].forEach(i => $(i).disabled = true); tiles.forEach(b => { b.classList.remove('can', 'aim'); b.querySelector('i')?.remove(); }); }
 
 // Records: kept on this phone, and shared through the page's database when it is available.
 function record(result) {
   current = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), player: who, goal: s.goal, level: s.level, seed: s.seed, result, turns: s.turn, seconds: Math.round(log.ms / 1000), alive: animals(s).map(a => a.id).join(' '), wrong: log.wrong, undos: log.undos, tunnel: log.tunnel, behind: log.behind, team: s.team.join(' '), lift: log.lift, rubble: log.rubble, flame: log.flame, wave: log.wave, knock: log.knock, strikes: log.strikes, freed: log.freed || 0, hard: '', more: '', rules: RULES.version };
-  if (fight) { current.place = fight.place; current.have = fight.have.join(' '); if (s.setup) current.level = 0; }
+  if (fight) { current.place = fight.place; current.have = fight.have.join(' '); }
+  if (s.setup) current.level = 0; if (modeName()) current.mode = modeName();
   save(current);
 }
 function save(rec) {
@@ -367,9 +393,11 @@ function finish() {
   record(s.status);
   const won = s.status === 'won';
   $('endT').textContent = won ? 'You won' : 'You lost';
-  const next = Math.min(5, Math.max(1, s.level + (won ? 1 : -1)));
-  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'Every otter is safe.', hold: 'The heater is still running.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'An otter had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}.` + (WORLD ? '' : ` The next fight is level ${next}.`);
-  if (WORLD) { $('next').textContent = won ? 'Go on' : 'Try again'; $('backToMap').hidden = won; }
+  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'Every otter is safe.', hold: 'The heater is still running.', escort: 'The miner is through the gate.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'An otter had to retreat.', 'lost-miner': 'The miner had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}.`;
+  if (WORLD) {
+    $('goOn').hidden = !won; $('trio').hidden = won; $('swapEnd').hidden = !canSwap();
+    if (!won) { $('endP').textContent += ' Try again gives you the same board at the same difficulty.'; fight.lost?.(); }
+  }
   document.querySelectorAll('#qHard button,#qMore button').forEach(b => b.ariaPressed = 'false');
   setTimeout(() => { if (s.status !== 'playing' && !$('dEnd').open) $('dEnd').showModal(); }, 500);
 }
@@ -386,7 +414,7 @@ function showRecords() {
     ['Finished fights', full.length, '10'],
     ['Average length', t === null ? 'No data' : clock(t), '3:00 to 5:00'],
     ['Wins after fight 3', pct(later, x => x.result === 'won'), '50% to 80%'],
-    ['Box wins', rate('break'), ''], ['Survivor rescues', rate('rescue'), ''], ['Survival wins', rate('hold'), ''],
+    ['Box wins', rate('break'), ''], ['Survivor rescues', rate('rescue'), ''], ['Survival wins', rate('hold'), ''], ...(WORLD ? [] : [['Escorts won', rate('escort'), '']]),
     ['Different teams that won', new Set(full.filter(x => x.result === 'won').map(x => x.team)).size, '3 or more'],
     ['Wrong taps per fight', w === null ? 'No data' : w.toFixed(1), 'Under 1'],
     ['Wants another fight', pct(full.filter(x => x.more), x => x.more === 'yes'), 'Yes'],
@@ -411,15 +439,16 @@ $('skill').addEventListener('click', () => {
 });
 $('undo').addEventListener('click', () => { const h = history.pop(); if (!h) return; const n = log.undos + 1, ms = log.ms, w = log.wrong; s = h.s; log = { ...h.log, undos: n, ms, wrong: w }; pick = mode = lifted = null; draw(); });
 $('end').addEventListener('click', endTurn);
-// The goal changes every fight. The level goes up after a win and down after a loss.
+// Outside the world you choose the goal and the difficulty of every fight yourself.
+let mode0 = load(KEY + 'mode', 'normal'), picking = false; if (!(mode0 in MODES)) mode0 = 'normal';
+const modeName = () => WORLD ? fight?.mode : MODE[mode0], setupNow = () => WORLD ? fight?.setup : MODES[mode0][plan[0]];
 function startNext() {
-  const done = mine().filter(x => x.result !== 'restarted'), prev = done.at(-1);
-  const level = prev ? Math.min(5, Math.max(1, (Number(prev.level) || 2) + (prev.result === 'won' ? 1 : -1))) : 2;
-  plan = [GOALS[done.length % GOALS.length], level, Math.floor(Math.random() * 1e9)];
+  const goal = load(KEY + 'goal', 'escort');
+  plan = [GOALS.includes(goal) ? goal : 'escort', 1, Math.floor(Math.random() * 1e9)]; picking = true;
   const saved = load(KEY + 'team-' + who, []);
   team = TEAM.filter(k => Array.isArray(saved) && saved.includes(k));
   if (!team.length || cost(team) > RULES.points) team = ['ferret', 'eagle', 'gorilla'];
-  start(...plan, team);
+  start(...plan, team, setupNow());
   askTeam();
 }
 
@@ -449,7 +478,16 @@ for (const k of TEAM) {
 }
 function drawTeam() {
   const used = cost(team);
-  $('tGoal').textContent = GOAL[plan[0]]; $('tLevel').textContent = WORLD ? 'Choose your team' : 'Choose your team for level ' + plan[1]; $('tWho').textContent = who;
+  for (const i of ['cards', 'bar', 'points', 'tAbout']) $(i).hidden = picking;
+  if (!WORLD) $('picks').hidden = !picking;
+  if (picking) {
+    $('tGoal').textContent = 'Choose a fight'; $('tLevel').textContent = 'Every fight gets a new board'; $('tWho').hidden = $('go').disabled = false; $('tWho').textContent = who; $('go').textContent = 'Choose team'; $('keepTeam').hidden = true;
+    for (const b of $('goals').children) b.ariaPressed = String(b.dataset.v === plan[0]);
+    for (const b of $('modes').children) b.ariaPressed = String(b.dataset.v === mode0);
+    $('pAbout').textContent = AIM[plan[0]](); return;
+  }
+  $('tGoal').textContent = GOAL[plan[0]]; $('tLevel').textContent = swap ? 'Same fight and board, from turn 1' : WORLD ? 'Choose your team' : `Choose your team, ${modeName()}`;
+  $('tWho').hidden = WORLD || Boolean(swap); $('go').textContent = swap ? 'Restart fight' : 'Start fight'; $('keepTeam').hidden = !swap && WORLD; $('keepTeam').textContent = !swap ? 'Back' : s.status === 'playing' ? 'Keep fighting' : 'Back'; $('tWho').textContent = who;
   for (const b of $('cards').children) {
     const met = !fight || fight.have.includes(b.dataset.v);
     b.classList.toggle('unmet', !met); b.disabled = !met; b.querySelector('b').textContent = met ? NAMES[b.dataset.v] : 'Not met yet';
@@ -463,12 +501,29 @@ function drawTeam() {
   $('go').disabled = !team.length;
 }
 $('tWho').addEventListener('click', () => setPlayer(who === 'Player 1' ? 'Player 2' : 'Player 1'));
-$('go').addEventListener('click', () => $('dTeam').close());
-$('dTeam').addEventListener('cancel', e => { if (!team.length) e.preventDefault(); });
+$('go').addEventListener('click', () => { if (picking) { picking = false; return drawTeam(); } $('dTeam').close('go'); });
+if (!WORLD) {
+  for (const g of GOALS) { const b = document.createElement('button'); b.dataset.v = g; b.innerHTML = `<img src="art/${{ break: 'box', rescue: 'otter', hold: 'heater', escort: 'mole' }[g]}.webp" alt="" width="240" height="240"><b>${GOAL[g]}</b>`; b.addEventListener('click', () => { plan[0] = g; store(KEY + 'goal', g); drawTeam(); }); $('goals').append(b); }
+  for (const m in MODE) { const b = document.createElement('button'); b.dataset.v = m; b.textContent = MODE[m]; b.addEventListener('click', () => { mode0 = m; store(KEY + 'mode', m); drawTeam(); }); $('modes').append(b); }
+}
+$('dTeam').addEventListener('cancel', e => { if (picking || (!team.length && !swap)) e.preventDefault(); });
 $('dTeam').addEventListener('close', () => {
+  const old = swap, go = $('dTeam').returnValue === 'go'; swap = null; $('dTeam').returnValue = '';
+  if (old && !go) { team = old; if (s.status !== 'playing') $('dEnd').showModal(); return; }
   if (!team.length) return askTeam();
-  store(KEY + 'team-' + who, team); start(...plan, team, fight?.setup); intro();
+  if (old && shown && s.status === 'playing') record('restarted');
+  store(KEY + 'team-' + who, team); start(...plan, team, setupNow()); intro();
 });
+// Change team: the same fight on the same board with other animals. swap holds the old team until the choice is made.
+let swap = null, swapping = false;
+const canSwap = () => !fight || cost(fight.have) > RULES.points;
+function changeTeam() { plan = [s.goal, s.level, s.seed]; team = [...s.team]; swap = [...s.team]; askTeam(); }
+$('swap').addEventListener('click', () => {
+  if (busy) return;
+  if (!canSwap()) return say(null, 'Every animal you have met is already in this fight.');
+  changeTeam();
+});
+$('keepTeam').addEventListener('click', () => { if (!swap && !WORLD) { picking = true; return drawTeam(); } $('dTeam').close(); });
 // Shows the goal before a new fight.
 const INTRO = 1300;
 async function intro() {
@@ -480,6 +535,7 @@ async function intro() {
     break: pic('box', 'half a') + pic('box', 'half b') + `<div class="pic star">${STAR('#ffcf33')}</div>`,
     rescue: pic('otter', 'hero') + '<div class="pic"><span class="mesh"></span></div>',
     hold: '<div class="pic shield"></div>' + pic('heater', 'hero') + pic('beam', 'd1') + pic('burst', 'd2') + pic('ram', 'd3'),
+    escort: `<div class="pic gateway">${GATE}</div>` + pic('mole', 'hero') + pic('rock', 'fall'),
   }[s.goal]}</div><strong></strong>`;
   box.querySelector('strong').textContent = GOAL[s.goal];
   box.hidden = false;
@@ -493,6 +549,10 @@ async function intro() {
     } else if (s.goal === 'rescue') {
       go('.hero', [{ transform: 'scale(.4)' }, { transform: 'scale(.9)', offset: .2 }, { transform: 'scale(.9) rotate(-6deg)', offset: .32 }, { transform: 'scale(.9) rotate(6deg)', offset: .42 }, { transform: 'scale(1.1) translateY(-22%)', offset: .6 }, { transform: 'scale(1)', offset: .75 }, { transform: 'scale(1)' }]);
       go('.mesh', [{ transform: 'scale(.4)', opacity: 1 }, { transform: 'scale(1)', offset: .2 }, { transform: 'scale(.94)', opacity: 1, offset: .44 }, { transform: 'scale(1.9) rotate(12deg)', opacity: 0, offset: .66 }, { transform: 'scale(1.9)', opacity: 0 }]);
+    } else if (s.goal === 'escort') {
+      go('.gateway', [{ transform: 'translate(70%,-24%) scale(.2)' }, { transform: 'translate(70%,-24%) scale(1)', offset: .2 }, { transform: 'translate(70%,-24%) scale(1)' }]);
+      go('.hero', [{ transform: 'translate(-85%,18%) scale(.4)' }, { transform: 'translate(-85%,18%) scale(.85)', offset: .2 }, { transform: 'translate(-55%,10%) scale(.85) rotate(-8deg)', offset: .36 }, { transform: 'translate(-55%,10%) scale(.85) rotate(8deg)', offset: .5 }, { transform: 'translate(10%,0) scale(.85) rotate(-6deg)', offset: .68 }, { transform: 'translate(62%,-14%) scale(.8)', offset: .84 }, { transform: 'translate(62%,-14%) scale(.8)' }]);
+      go('.fall', [{ transform: 'translate(0,-230%) scale(.6)' }, { transform: 'translate(0,-230%) scale(.6)', offset: .12 }, { transform: 'translate(0,14%) scale(.6)', offset: .3, easing: 'ease-in' }, { transform: 'translate(0,14%) scale(.6)', opacity: 1, offset: .5 }, { transform: 'translate(0,24%) scale(.9)', opacity: 0, offset: .6 }, { transform: 'translate(0,24%) scale(.9)', opacity: 0 }]);
     } else {
       go('.hero', [{ transform: 'scale(.4)' }, { transform: 'scale(1)', offset: .2 }, { transform: 'scale(.92)', offset: .5 }, { transform: 'scale(1.06)', offset: .6 }, { transform: 'scale(1)' }]);
       go('.shield', [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(.6)', opacity: 0, offset: .42 }, { transform: 'scale(1.75)', opacity: 1, offset: .58 }, { transform: 'scale(1.75)', opacity: .8 }]);
@@ -505,9 +565,23 @@ async function intro() {
 }
 const pause = ms => new Promise(r => setTimeout(r, ms));
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => { if (teamDue) askTeam(); }));
-$('again').addEventListener('click', () => { if (shown && s.status === 'playing') record('restarted'); start(s.goal, s.level, s.seed, s.team, s.setup); });
+// Restart and Leave throw the fight away, so they ask first once you have started playing.
+async function sure(title, text, yes) {
+  if (!shown || s.status !== 'playing') return true;
+  $('sureT').textContent = title; $('sureP').textContent = text; $('sureYes').textContent = yes; $('dSure').returnValue = ''; $('dSure').showModal();
+  await new Promise(done => $('dSure').addEventListener('close', done, { once: true }));
+  return $('dSure').returnValue === 'yes';
+}
+$('sureNo').addEventListener('click', () => $('dSure').close());
+$('sureYes').addEventListener('click', () => $('dSure').close('yes'));
+$('again').addEventListener('click', async () => { if (!await sure('Restart this fight?', 'The same board and team start again from turn 1.', 'Restart')) return; if (shown && s.status === 'playing') record('restarted'); start(s.goal, s.level, s.seed, s.team, s.setup); });
 $('next').addEventListener('click', () => $('dEnd').close());
-$('dEnd').addEventListener('close', () => { if (!WORLD) return startNext(); if (s.status === 'won' || leaving) return leave(); fight.seed = null; begin(); });
+$('dEnd').addEventListener('close', () => {
+  if (!WORLD) return startNext();
+  if (s.status === 'won' || leaving) return leave();
+  if (swapping) { swapping = false; return changeTeam(); }
+  start(s.goal, s.level, s.seed, s.team, s.setup); intro(); // Try again: the same board, level and team
+});
 // Long dialogs are split into pages, so nothing has to be scrolled to reach a button.
 function openPages(id, last, page = 0) {
   const d = $(id), all = d.querySelectorAll('section'), back = d.querySelector('[data-back]'), next = d.querySelector('[data-next]');
@@ -522,7 +596,7 @@ function openPages(id, last, page = 0) {
   show(page); if (!d.open) d.showModal();
 }
 $('help').addEventListener('click', () => openPages('dHelp', 'Play'));
-$('recs').addEventListener('click', () => { if (WORLD) { if (busy && busy !== 'intro') return; if (shown && s.status === 'playing') record('left'); return leave(); } showRecords(); openPages('dRec', 'Close'); });
+$('recs').addEventListener('click', async () => { if (WORLD) { if (busy && busy !== 'intro') return; if (!await sure('Leave this fight?', 'You go back to the map and can fight it again later.', 'Leave')) return; if (shown && s.status === 'playing') record('left'); return leave(); } showRecords(); openPages('dRec', 'Close'); });
 $('copy').addEventListener('click', async () => { const b = $('copy'); try { await navigator.clipboard.writeText(JSON.stringify(all())); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; } setTimeout(() => b.textContent = 'Copy records', 1500); });
 
 // In the small world a fight starts from the map, and its result goes back there.
@@ -538,9 +612,14 @@ function begin() {
 }
 function leave() { const done = fight.done, r = { status: s.status === 'playing' ? 'left' : s.status, alive: animals(s).filter(a => a.kind !== 'otter').length, team: s.team.length, turns: s.turn }; $('dEnd').close(); leaving = false; s.status = 'over'; fight = null; done(r); }
 if (WORLD) {
-  const b = document.createElement('button'); b.id = 'backToMap'; b.textContent = 'Back to the map'; b.style.marginTop = '8px';
-  b.addEventListener('click', () => { leaving = true; $('dEnd').close(); });
-  $('next').after(b); $('recs').textContent = 'Leave'; $('qMore').parentElement.hidden = true; $('tWho').hidden = true;
+  // After a win there is one button. After a loss there are three: change team, try again, back to the map.
+  const next = $('next'), trio = document.createElement('div'); trio.className = 'trio'; trio.id = 'trio';
+  const button = (id, k, name, f) => { const b = document.createElement('button'); b.id = id; b.innerHTML = `<i>${icon(k)}</i>`; b.append(name); b.addEventListener('click', f); trio.append(b); };
+  next.id = 'goOn'; next.textContent = 'Go on';
+  button('swapEnd', 'team', 'Change team', () => { swapping = true; $('dEnd').close(); });
+  button('next', 'again', 'Try again', () => $('dEnd').close());
+  button('backToMap', 'leave', 'Back to the map', () => { leaving = true; $('dEnd').close(); });
+  next.after(trio); setIcon($('recs'), 'leave', 'Leave'); $('picks').remove(); $('escort').remove(); $('qMore').parentElement.hidden = true; $('tWho').hidden = $('climb').hidden = true;
   window.Battle = {
     NAMES, clock, load, store, fights: () => all().filter(x => x.player === who),
     get who() { return who; }, setPlayer, rules: () => openPages('dHelp', 'Close'),
@@ -553,16 +632,17 @@ if (WORLD) {
   };
 }
 
+$('key').innerHTML = [['team', 'Change team: the same board again with other animals'], ['undo', 'Undo your last move or action'], ['again', 'Restart the fight'], WORLD ? ['leave', 'Leave and go back to the map'] : ['records', 'Fight records'], ['help', 'These rules']].map(([k, t]) => `<li>${icon(k)}${t}</li>`).join('');
 const hot = WORLD ? null : window.claude?.hot;
-hot?.snapshot?.(() => busy || teamDue || $('dTeam').open || s.status !== 'playing' ? {} : { s, log, shown });
+hot?.snapshot?.(() => busy || teamDue || $('dTeam').open || s.status !== 'playing' ? {} : { s, log, shown, mode: mode0 });
 const boot = d => {
-  if (d?.s?.status === 'playing' && d.s.team) { start(d.s.goal, d.s.level, d.s.seed, d.s.team); s = d.s; log = d.log; shown = d.shown; return draw(); }
+  if (d?.s?.status === 'playing' && d.s.team) { mode0 = d.mode in MODES ? d.mode : mode0; start(d.s.goal, d.s.level, d.s.seed, d.s.team, d.s.setup); s = d.s; log = d.log; shown = d.shown; return draw(); }
   if (!mine().length) openPages('dHelp', 'Play');
   startNext();
 };
 if (!WORLD) hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
 window.claude?.use?.('db').then(x => {
   if (!x) return; db = x; push(); if (WORLD) window.Battle.db = x;
-  db.collection('fights').onSnapshot(q => { remote = q.docs.map(d => ({ ...d.data(), id: d.id })); if ($('dRec').open) showRecords(); if (!WORLD && (teamDue || $('dTeam').open) && !mineLocal() && mine().length) startNext(); }, () => {});
+  db.collection('fights').onSnapshot(q => { remote = q.docs.map(d => ({ ...d.data(), id: d.id })); if ($('dRec').open) showRecords(); if (!WORLD && !swap && (teamDue || $('dTeam').open) && !mineLocal() && mine().length) startNext(); }, () => {});
 }).catch(() => {});
 }

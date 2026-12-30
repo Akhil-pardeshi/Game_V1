@@ -29,17 +29,23 @@ const HELLO = {
   eagle: 'There is no warm air left to soar on. I would rather walk with you than wait here.',
   ferret: 'I cannot hear you, but I can read a face. You could use some help.',
 };
-// Each fight: the goal, its usual level, who guards it, and what is said. The level also moves with how your fights go.
+// Each fight: the goal and what is said. The numbers come from the difficulty chosen before the walk (MODES in the battle's engine.js).
 const FIGHTS = {
-  net: { goal: 'rescue', level: 1, setup: { start: 2, cap: 2, every: 3, tough: 0, box: 8, heater: 9, otters: 1, net: 1 }, ask: ['pup', 'Help! It threw a net on me and it will not go away!'] },
-  box: { goal: 'break', level: 2, ask: [null, 'The purple signal box keeps the gate locked. Two drones watch over it.'] },
-  tiger: { goal: 'hold', level: 3, ask: ['tiger', 'The drones come for my stove every night. Stand with me and keep it burning.'] },
-  patrol: { goal: 'rescue', level: 3, ask: ['pup', 'Two of us are stuck here! Please, before we freeze!'] },
-  dish: { goal: 'hold', level: 3, ask: [null, 'A broken relic hums under the dish. If you touch it, the heater beside it will start, and the drones will hear.'] },
+  net: { goal: 'rescue', ask: ['pup', 'Help! It threw a net on me and it will not go away!'] },
+  box: { goal: 'break', ask: [null, 'The purple signal box keeps the gate locked. Two drones watch over it.'] },
+  tiger: { goal: 'hold', ask: ['tiger', 'The drones come for my stove every night. Stand with me and keep it burning.'] },
+  patrol: { goal: 'rescue', ask: ['pup', 'Two of us are stuck here! Please, before we freeze!'] },
+  dish: { goal: 'hold', ask: [null, 'A broken relic hums under the dish. If you touch it, the heater beside it will start, and the drones will hear.'] },
 };
 
+const LEVEL = {
+  easy: ['Easy', 'Few drones, and time to learn the rules.'],
+  normal: ['Normal', 'For players who know the rules.'],
+  hard: ['Hard', 'More drones, and they do more damage.'],
+  expert: ['Expert', 'The most drones. They are faster and tougher too.'],
+};
 let G = null; // the saved game
-const fresh = leader => ({ v: 1, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: B.who, leader, friends: [leader], logs: [], coal: false, met: {}, done: {}, warm: ['home'], pos: [...SPOT.start], heat: 0, seconds: 0, steps: 0, hints: 0, events: [], at: new Date().toISOString() });
+const fresh = (leader, mode = 'normal') => ({ v: 1, mode, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: B.who, leader, friends: [leader], logs: [], coal: false, met: {}, done: {}, warm: ['home'], pos: [...SPOT.start], seconds: 0, steps: 0, hints: 0, events: [], at: new Date().toISOString() });
 const saveKey = () => 'dim-save-' + B.who;
 const save = () => { if (!G) return; store(saveKey(), G); share(); };
 const event = what => { G.events.push(`${what} ${Math.round(G.seconds)}`); save(); };
@@ -149,7 +155,7 @@ async function join(k, text, more = []) {
   busy = true;
   await talk([[k, text], ...more, [null, `${NAME[k]} joins you.`]]);
   G.friends.push(k); const t = things.find(t => t.k === k);
-  walkers.push(walker(k, t ? t.x : me.x, t ? t.y : me.y)); hud(); place(); event('joined-' + k); busy = false;
+  walkers.push(walker(k, t ? t.x : me.x, t ? t.y : me.y)); G.buddy = k; hud(); place(); event('joined-' + k); busy = false;
 }
 async function takeLog(i) { G.logs.push(i); hud(); place(); event('log'); await talk([[null, G.logs.length < 3 ? (G.met.beaver ? `A good log. That makes ${G.logs.length} of 3.` : 'A good straight log. Someone could use this.') : 'The third log. That should be enough.']]); }
 async function beaver() {
@@ -172,18 +178,17 @@ async function armadillo() {
 const fade = async on => { $('fade').classList.toggle('on', on); await wait(calm ? 0 : 290); };
 async function fight(id) {
   if (busy) return; busy = true;
-  const f = FIGHTS[id], level = f.setup ? 1 : clamp(f.level + G.heat, 1, 5);
+  const f = FIGHTS[id], setup = MODES[G.mode][id === 'net' ? 'first' : f.goal];
   G.met[id] = 1;
   if (G.friends.length < 2) { event('alone'); await talk([['pup', 'Help! There are two of them. You cannot do this alone!']]); busy = false; return; }
   const no = await talk([f.ask], [id === 'dish' ? 'Touch the relic' : 'Fight', 'Not now']);
   if (no) { event('not-now-' + id); busy = false; return; }
   const have = [...G.friends]; if (id === 'tiger' && !have.includes('tiger')) have.push('tiger');
   event('fight-' + id); await fade(true); $('battle').hidden = false;
-  const over = B.begin({ goal: f.goal, level, setup: f.setup, have, place: id }); await fade(false);
+  const over = B.begin({ goal: f.goal, level: 1, setup, mode: LEVEL[G.mode][0], have, place: id, lost: () => event('lost-' + id) }); await fade(false);
   const r = await over;
   await fade(true); $('battle').hidden = true; resize(); await fade(false);
-  if (r.status !== 'won') { if (r.status !== 'left') G.heat = Math.max(-2, G.heat - 1); event((r.status === 'left' ? 'left-' : 'lost-') + id); busy = false; return; }
-  if (r.alive === r.team && !f.setup) G.heat = Math.min(2, G.heat + 1);
+  if (r.status !== 'won') { if (r.status === 'left') event('left-' + id); busy = false; return; }
   event('won-' + id); await after[id]();
   busy = false;
 }
@@ -203,7 +208,7 @@ async function ending() {
 <p id="oText"></p>
 <fieldset><legend>Did you know where to go?</legend><div class="row" data-q="knew"><button>Always</button><button>Mostly</button><button>No</button></div></fieldset>
 <fieldset><legend>After a fight, did you want to find the next one?</legend><div class="row" data-q="next"><button>Yes</button><button>Sometimes</button><button>No</button></div></fieldset><button class="main">Keep walking</button>`;
-  $('oText').textContent = `You crossed the Dim Flats in ${B.clock(G.seconds)} with ${n} of 6 animals.` + (n < 6 ? ' Someone out there still needs help.' : ' Nobody was left behind.');
+  $('oText').textContent = `You crossed the Dim Flats in ${B.clock(G.seconds)} with ${n} of 6 animals, on ${LEVEL[G.mode][0]}.` + (n < 6 ? ' Someone out there still needs help.' : ' Nobody was left behind.');
   box.querySelectorAll('[data-q]').forEach(q => q.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; q.querySelectorAll('button').forEach(x => x.ariaPressed = String(x === b)); G[q.dataset.q] = b.textContent; save(); }));
   if (!G.finished) { G.finished = Math.round(G.seconds); event('finished'); }
   $('over').hidden = false; box.querySelector('h2').focus();
@@ -238,7 +243,7 @@ function spread(k) {
 }
 
 // ---- walking ---------------------------------------------------------------------------------------------------
-const walker = (k, x, y, dir = 'down') => ({ k, x, y, dir, step: 0, moving: false });
+const walker = (k, x, y, dir = 'down') => ({ k, x, y, dir, step: 0, moving: false, a: 1 });
 let me = null, walkers = [], trail = [], route = [], goal = null, stick = null, held = [], bumped = '', built = 1;
 const STEP = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
 const cell = () => [me.r, me.c];
@@ -287,17 +292,31 @@ function move(dt) {
     if (d - go < 1e-6) { me.x = tx; me.y = ty; arrive(); if (busy) return; } else return;
   }
 }
+// The party on the walk: one friend walks with the leader, and the bar at the top shows everyone.
+const lead = () => G.friends.includes(G.lead) ? G.lead : G.leader;
+function behind(need) { // a point this far back on the leader's track
+  let p = trail[0], q = [me.x, me.y];
+  for (const t of trail) { const d = Math.hypot(t[0] - q[0], t[1] - q[1]); if (need <= d) return [q[0] + (t[0] - q[0]) * need / d, q[1] + (t[1] - q[1]) * need / d]; need -= d; p = q = t; }
+  return p;
+}
+// The friend beside you is the newest one, or whoever led before you tapped another head.
+const buddy = () => G.buddy !== me.k && G.friends.includes(G.buddy) ? G.buddy : walkers.at(-1).k;
 function follow(dt) {
   walkers.forEach((w, i) => {
-    if (!i) return;
-    let need = i * .95, p = trail[0], q = [me.x, me.y];
-    for (const t of trail) { const d = Math.hypot(t[0] - q[0], t[1] - q[1]); p = t; if (need <= d) { p = [q[0] + (t[0] - q[0]) * need / d, q[1] + (t[1] - q[1]) * need / d]; break; } need -= d; q = t; }
-    const dx = p[0] - w.x, dy = p[1] - w.y, d = Math.hypot(dx, dy), go = Math.min(d, (SPEED + clamp(d - .3, 0, 4) * 2) * dt);
+    if (!i) { w.a = 1; return; }
+    const at = w.k === buddy() ? behind(1) : null, p = at || [me.x, me.y], dx = p[0] - w.x, dy = p[1] - w.y, d = Math.hypot(dx, dy), go = Math.min(d, (SPEED + clamp(d - .3, 0, 4) * 2) * dt);
+    // Friends that are not shown run to the leader and fade out there.
+    const want = at || d > .7 ? 1 : 0; w.a = clamp(w.a + (want ? 1 : -1) * dt * 5, 0, 1);
     w.moving = d > .03; if (!w.moving) return;
     w.x += dx / d * go; w.y += dy / d * go; w.step += go;
     if (d > .06) w.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
   });
 }
+function leadWith(k) { // tap a head in the bar: that animal walks in front
+  if (busy || k === me.k || !G.friends.includes(k)) return; const w = walkers.find(w => w.k === k), old = me.k;
+  me.k = k; w.k = old; G.lead = k; G.buddy = old; hud(); event('lead-' + k);
+}
+$('friends').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { leadWith(b.dataset.v); canvas.focus({ preventScroll: true }); } });
 
 // ---- touch, mouse and keys -------------------------------------------------------------------------------------
 let down = null;
@@ -348,11 +367,11 @@ function sprite(k, x, y, s = 1, v = 1, a = 1) { const [w, h, f] = THING[k]; g.gl
 function thing(k, x, y, s, a = 1) { const w = warmth(x, y - .3); if (w < 1) sprite(k, x, y, s, 0, a); if (w > 0) sprite(k, x, y, s, 1, w * a); }
 const shadow = (x, y, w, a = .3) => { g.fillStyle = `rgba(24,44,42,${a})`; g.beginPath(); g.ellipse((x - cam.x) * T, (y - cam.y) * T, w * T, w * .36 * T, 0, 0, 7); g.fill(); };
 function animal(w, now) {
-  const base = w.k === 'elder' || w.k === 'pup' ? 'otter' : w.k, fly = base === 'eagle', s = SIZE[w.k] * T;
+  const base = w.k === 'elder' || w.k === 'pup' ? 'otter' : w.k, fly = base === 'eagle', z = SIZE[w.k], s = z * T;
   const beat = fly ? Math.floor(now / 150) % 4 : w.moving ? Math.floor(w.step / .3) % 4 : 0, col = [0, 1, 0, 2][beat], row = w.dir === 'down' ? 0 : w.dir === 'up' ? 2 : 1;
   const lift = fly ? .42 + Math.sin(now / 340) * .06 : 0, puff = w.moving || fly ? 1 : 1 + Math.sin(now / 520 + w.x) * .012;
-  shadow(w.x, w.y + .02, SIZE[w.k] * (fly ? .22 : .27), fly ? .22 : .3);
-  const x = (w.x - cam.x) * T, y = (w.y - cam.y - lift) * T; g.save(); g.translate(x, y); if (w.dir === 'left') g.scale(-1, 1); g.scale(2 - puff, puff);
+  g.save(); g.globalAlpha = w.a ?? 1; shadow(w.x, w.y + .02, z * (fly ? .22 : .27), fly ? .22 : .3);
+  const x = (w.x - cam.x) * T, y = (w.y - cam.y - lift) * T; g.translate(x, y); if (w.dir === 'left') g.scale(-1, 1); g.scale(2 - puff, puff);
   g.drawImage(pics[base + '-walk'], col * 200, row * 200, 200, 200, -s / 2, -s * .9, s, s); g.restore();
 }
 function net(x, y, s) { const w = s * T, X0 = (x - cam.x) * T, Y0 = (y - cam.y) * T; g.strokeStyle = '#1b2b30'; g.lineWidth = Math.max(1.5, T * .035); g.beginPath(); g.ellipse(X0, Y0 - w * .42, w * .5, w * .52, 0, 0, 7); g.stroke(); g.save(); g.clip(); g.beginPath(); for (let i = -6; i < 7; i++) { g.moveTo(X0 + i * w * .17 - w, Y0 - w * 1.4); g.lineTo(X0 + i * w * .17 + w, Y0 + w * .6); g.moveTo(X0 + i * w * .17 + w, Y0 - w * 1.4); g.lineTo(X0 + i * w * .17 - w, Y0 + w * .6); } g.lineWidth *= .7; g.stroke(); g.restore(); }
@@ -387,7 +406,7 @@ function render(now) {
     else if (t.k === 'box') { shadow(t.x, t.y, .5); art('box', t.x, t.y + .1, 1.5); }
     else { animal({ k: t.k, x: t.x, y: t.y, dir: 'down', step: 0 }, now); if (t.net) net(t.x, t.y, SIZE[t.k] * .95); }
   }]);
-  walkers.forEach((w, i) => all.push([w.y - i * .001, () => animal(w, now)]));
+  walkers.forEach((w, i) => w.a > .02 && all.push([w.y - i * .001, () => animal(w, now)]));
   if (!G.done.box) all.push([8.99, () => { const y = (8.55 - cam.y) * T, a = (9.95 - cam.x) * T, b = (11.05 - cam.x) * T; for (const [k, w, c] of [[0, .14, 'rgba(229,67,45,.45)'], [0, .05, '#fff0e0'], [.36, .14, 'rgba(229,67,45,.45)'], [.36, .05, '#fff0e0']]) { g.strokeStyle = c; g.lineWidth = w * T; g.beginPath(); g.moveTo(a, y - k * T); g.lineTo(b, y - k * T); g.stroke(); } }]);
   all.sort((a, b) => a[0] - b[0]).forEach(a => a[1]());
   glow(10, 33.6, G.done.dish ? 3.4 : 2.5, G.done.dish ? .42 : .3, now);
@@ -411,38 +430,47 @@ function frame(now) {
 
 // ---- screens ---------------------------------------------------------------------------------------------------
 function hud() {
-  $('friends').innerHTML = TEAM.map(k => `<img src="art/${k}.webp" alt="" class="${G.friends.includes(k) ? '' : 'unmet'}">`).join('');
-  $('friends').ariaLabel = `${G.friends.length} of 6 animals: ${G.friends.map(k => NAME[k]).join(', ')}`;
+  $('friends').replaceChildren(...TEAM.map(k => {
+    const b = document.createElement('button'), met = G.friends.includes(k); b.dataset.v = k; b.className = met ? '' : 'unmet'; b.disabled = !met;
+    b.innerHTML = `<img src="art/${k}.webp" alt="">`; b.ariaLabel = met ? `${NAME[k]}${k === me.k ? ', leading' : '. Tap to lead'}` : 'Not met yet'; b.ariaPressed = String(k === me.k); return b;
+  }));
   const logs = !G.done.bridge && (G.logs.length || G.met.beaver); $('bag').hidden = !logs && !G.coal; $('bag').innerHTML = (logs ? `<img src="land/log1.webp" alt="Logs">${G.logs.length} of 3` : '') + (G.coal ? '<svg width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="A glowing coal"><path d="M4 13L8 5L16 4L21 11L18 20L7 20Z" fill="#e5432d" stroke="#3a2820" stroke-width="2"/><path d="M9 13L12 8L16 12L13 17Z" fill="#ffcf5a"/></svg>' : '');
 }
 function enter() { // put a saved or new game on the screen
   for (const k in grown) delete grown[k]; for (const k of G.warm) grown[k] = 1;
   if (!MAP[G.pos[0]]) G.pos = [...SPOT.start];
-  me = { ...walker(G.leader, G.pos[1] + .5, G.pos[0] + .85, 'up'), r: G.pos[0], c: G.pos[1], to: null };
-  trail = [[me.x, me.y]]; walkers = [me, ...G.friends.filter(k => k !== G.leader).map(k => walker(k, me.x, me.y, 'up'))];
+  me = { ...walker(lead(), G.pos[1] + .5, G.pos[0] + .85, 'up'), r: G.pos[0], c: G.pos[1], to: null };
+  trail = [[me.x, me.y]]; walkers = [me, ...G.friends.filter(k => k !== me.k).map(k => ({ ...walker(k, me.x, me.y, 'up'), a: 0 }))];
   route = []; goal = stick = look = growing = null; held = []; built = 1; place(); paintGround(); resize();
 }
 let choice = 'ferret';
 function startScreen() {
   busy = false; const old = load(saveKey(), null), ok = old?.v === 1;
   G = ok ? old : fresh(choice); enter(); $('hud').hidden = $('tip').hidden = true;
-  $('keep').hidden = !ok; if (ok) $('keep').textContent = `Continue with the ${NAME[old.leader].toLowerCase()}`; $('play').textContent = ok ? 'Start a new walk' : 'Start'; $('play').className = ok ? '' : 'main';
-  $('player').textContent = B.who; $('start').hidden = false; choose(ok ? old.leader : choice);
+  $('keep').hidden = !ok; if (ok) $('keep').textContent = `Continue with the ${NAME[lead()].toLowerCase()}`; $('play').textContent = ok ? 'Start a new walk' : 'Start'; $('play').className = ok ? '' : 'main';
+  $('player').textContent = B.who; $('start').hidden = $('who').hidden = false; $('how').hidden = true; choose(ok ? old.leader : choice);
 }
 function choose(k) { choice = k; for (const b of $('pick').children) b.ariaPressed = String(b.dataset.v === k); $('why').textContent = WHY[k]; }
 for (const k in WHY) { const b = document.createElement('button'); b.dataset.v = k; b.innerHTML = `<img src="art/${k}-scene.webp" alt="" width="300" height="300"><b>${NAME[k]}</b>`; b.addEventListener('click', () => choose(k)); $('pick').append(b); }
 function go() { $('start').hidden = true; $('hud').hidden = false; $('tip').hidden = G.steps >= 4; hud(); canvas.focus({ preventScroll: true }); }
-$('keep').addEventListener('click', go);
-$('play').addEventListener('click', async () => {
-  G = fresh(choice); enter(); go(); me.dir = 'right'; event('start');
+// The second page of the start screen: how hard this walk will be. It cannot be changed until the next walk.
+let level = LEVEL[load('dim-level', '')] ? load('dim-level', '') : 'normal', then = null;
+for (const k in LEVEL) { const b = document.createElement('button'), t = document.createElement('b'), d = document.createElement('small'); b.dataset.v = k; t.textContent = LEVEL[k][0]; d.textContent = LEVEL[k][1]; b.append(t, d); b.addEventListener('click', () => pickLevel(k)); $('levels').append(b); }
+function pickLevel(k) { level = k; for (const b of $('levels').children) b.ariaPressed = String(b.dataset.v === k); }
+function askLevel(f) { then = f; $('who').hidden = true; $('how').hidden = false; pickLevel(level); $('how').querySelector('h2').focus(); }
+$('back').addEventListener('click', () => { $('who').hidden = false; $('how').hidden = true; });
+$('ready').addEventListener('click', () => { store('dim-level', level); then(); });
+$('keep').addEventListener('click', () => LEVEL[G.mode] ? go() : askLevel(() => { G.mode = level; event('level-' + level); go(); })); // walks saved before there was a choice
+$('play').addEventListener('click', () => askLevel(async () => {
+  G = fresh(choice, level); enter(); go(); me.dir = 'right'; event('start');
   $('tip').hidden = true;
   await talk([['elder', 'The heater ran all night and we are still cold. It is dying.'], ['elder', 'One of my pups went north to look for help and has not come back. Will you go after it?']]);
   $('tip').hidden = G.steps >= 4;
-});
+}));
 $('player').addEventListener('click', () => { B.setPlayer(B.who === 'Player 1' ? 'Player 2' : 'Player 1'); startScreen(); });
 $('menu').addEventListener('click', () => {
   if (busy) return; const f = B.fights().filter(x => x.result !== 'restarted'), w = f.filter(x => x.result === 'won').length;
-  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and found ${G.friends.length} of 6 animals.${f.length ? ` You won ${w} of ${f.length} fights.` : ''} The game saves by itself on this phone.`; $('dMenu').showModal();
+  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and found ${G.friends.length} of 6 animals. This walk is on ${LEVEL[G.mode][0]}.${f.length ? ` You won ${w} of ${f.length} fights.` : ''} The game saves by itself on this phone.`; $('dMenu').showModal();
 });
 $('mClose').addEventListener('click', () => $('dMenu').close());
 $('mRules').addEventListener('click', () => { $('dMenu').close(); B.rules(); });
