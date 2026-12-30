@@ -9,7 +9,6 @@ body{overflow:hidden}
 #friends img{width:34px;height:34px;display:block;border-radius:50%}
 #friends button[aria-pressed=true]{background:none;box-shadow:none}#friends button[aria-pressed=true] img{box-shadow:0 0 0 3px var(--you);background:#1f6f80}
 #friends button:disabled{opacity:1}#friends .unmet img{filter:brightness(0) invert(1);opacity:.2}
-#party{display:grid;gap:8px}#party button{text-align:left;padding:7px 12px;line-height:1.15}#party b{display:block;font-size:18px}#party small{font:500 14px/1.2 Barlow,sans-serif}
 #bag{position:absolute;left:0;top:50px;white-space:nowrap;display:flex;gap:6px;align-items:center;min-height:42px;padding:4px 10px;border-radius:22px;font:700 19px/1 "Barlow Condensed",sans-serif}
 #bag img{height:26px;display:block}
 #menu{margin-left:auto;flex:none;pointer-events:auto;width:48px;height:44px;padding:0;box-shadow:0 0 0 3px var(--line);background:var(--deep)}

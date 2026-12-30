@@ -39,7 +39,6 @@ const FIGHTS = {
 };
 
 let G = null; // the saved game
-const PARTY = { buddy: ['One friend beside you', 'The others wait in the bar at the top.'], solo: ['Only the leader', 'Everyone else is in the bar at the top.'], pack: ['A close group', 'Everyone walks right behind you, two by two.'], camp: ['Gather when you stop', 'You walk alone. Everyone comes out when you stand still.'] };
 const fresh = leader => ({ v: 1, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: B.who, leader, friends: [leader], logs: [], coal: false, met: {}, done: {}, warm: ['home'], pos: [...SPOT.start], heat: 0, seconds: 0, steps: 0, hints: 0, events: [], at: new Date().toISOString() });
 const saveKey = () => 'dim-save-' + B.who;
 const save = () => { if (!G) return; store(saveKey(), G); share(); };
@@ -239,7 +238,7 @@ function spread(k) {
 }
 
 // ---- walking ---------------------------------------------------------------------------------------------------
-const walker = (k, x, y, dir = 'down') => ({ k, x, y, dir, step: 0, moving: false, a: 1, z: 1 });
+const walker = (k, x, y, dir = 'down') => ({ k, x, y, dir, step: 0, moving: false, a: 1 });
 let me = null, walkers = [], trail = [], route = [], goal = null, stick = null, held = [], bumped = '', built = 1;
 const STEP = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
 const cell = () => [me.r, me.c];
@@ -288,61 +287,31 @@ function move(dt) {
     if (d - go < 1e-6) { me.x = tx; me.y = ty; arrive(); if (busy) return; } else return;
   }
 }
-// The party on the walk. G.party picks how friends are shown; the bar at the top always shows everyone.
+// The party on the walk: one friend walks with the leader, and the bar at the top shows everyone.
 const lead = () => G.friends.includes(G.lead) ? G.lead : G.leader;
-const free = (x, y) => walkable(Math.floor(y), Math.floor(x));
-let still0 = 0, camp = null; // how long the leader has stood still, and where friends sit when it does
-function behind(need) { // a point this far back on the leader's track, and the way the track runs there
-  let p = trail[0], q = [me.x, me.y], u = null;
-  for (const t of trail) {
-    const d = Math.hypot(t[0] - q[0], t[1] - q[1]); if (d > 1e-6) u = [(q[0] - t[0]) / d, (q[1] - t[1]) / d];
-    if (need <= d) return [q[0] + (t[0] - q[0]) * need / d, q[1] + (t[1] - q[1]) * need / d, ...u];
-    need -= d; p = q = t;
-  }
-  return [p[0], p[1], ...(u || [0, -1])];
+function behind(need) { // a point this far back on the leader's track
+  let p = trail[0], q = [me.x, me.y];
+  for (const t of trail) { const d = Math.hypot(t[0] - q[0], t[1] - q[1]); if (need <= d) return [q[0] + (t[0] - q[0]) * need / d, q[1] + (t[1] - q[1]) * need / d]; need -= d; p = q = t; }
+  return p;
 }
-function seats() { // open tiles around the leader, nearest first, leaving the way ahead free
-  const s = STEP[me.dir], ahead = key(me.r + s[0], me.c + s[1]), seen = new Set([key(me.r, me.c)]), q = [[me.r, me.c]], out = [];
-  for (let i = 0; i < q.length && out.length < walkers.length - 1; i++) for (const d of Object.values(STEP)) {
-    const n = [q[i][0] + d[0], q[i][1] + d[1]], k = key(...n); if (seen.has(k) || k === ahead || !walkable(...n)) continue;
-    seen.add(k); q.push(n); out.push([n[1] + .5 + (hash(n[0], n[1]) - .5) * .2, n[0] + .85 + (hash(n[1], n[0]) - .5) * .16]);
-  }
-  return out;
-}
-const PACK = [[.85, -.44], [.95, .44], [1.6, -.44], [1.7, .44], [2.3, 0]];
-function spot(w, i) { // where friend i belongs now, or null when it is only in the bar
-  const how = PARTY[G.party] ? G.party : 'buddy';
-  if (how === 'buddy') { const b = G.buddy !== me.k && G.friends.includes(G.buddy) ? G.buddy : walkers.at(-1).k; return w.k === b ? behind(1) : null; }
-  if (how === 'camp') return camp?.[i - 1] || null;
-  if (how === 'solo') return null;
-  if (walkers.length === 2) return behind(.95);
-  const [d, side] = PACK[i - 1], wide = 1 + Math.abs(behind(d)[2]) * .3, [x, y, ux, uy] = behind(d * wide); // side views are longer
-  for (const q of [side, side * .4]) { const p = [x - uy * q, y + ux * q]; if (free(p[0] + Math.sign(-uy * q) * .2, p[1])) return p; }
-  return [x, y];
-}
+// The friend beside you is the newest one, or whoever led before you tapped another head.
+const buddy = () => G.buddy !== me.k && G.friends.includes(G.buddy) ? G.buddy : walkers.at(-1).k;
 function follow(dt) {
-  still0 = me.moving || me.to ? 0 : still0 + dt; if (!still0) camp = null; else if (!camp && still0 > .5 && G.party === 'camp') camp = seats();
   walkers.forEach((w, i) => {
-    if (!i) { w.a = w.z = 1; return; }
-    const at = spot(w, i), p = at || [me.x, me.y], dx = p[0] - w.x, dy = p[1] - w.y, d = Math.hypot(dx, dy), go = Math.min(d, (SPEED + clamp(d - .3, 0, 4) * 2) * dt);
+    if (!i) { w.a = 1; return; }
+    const at = w.k === buddy() ? behind(1) : null, p = at || [me.x, me.y], dx = p[0] - w.x, dy = p[1] - w.y, d = Math.hypot(dx, dy), go = Math.min(d, (SPEED + clamp(d - .3, 0, 4) * 2) * dt);
     // Friends that are not shown run to the leader and fade out there.
     const want = at || d > .7 ? 1 : 0; w.a = clamp(w.a + (want ? 1 : -1) * dt * 5, 0, 1);
-    const z = (G.party === 'pack' && walkers.length > 2) || G.party === 'camp' ? .76 : 1; w.z += (z - w.z) * Math.min(1, dt * 6);
-    w.moving = d > .03; if (!w.moving) { if (at && camp) { const lx = me.x - w.x; w.dir = Math.abs(lx) > .3 ? (lx > 0 ? 'right' : 'left') : 'down'; } return; }
+    w.moving = d > .03; if (!w.moving) return;
     w.x += dx / d * go; w.y += dy / d * go; w.step += go;
     if (d > .06) w.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
   });
 }
 function leadWith(k) { // tap a head in the bar: that animal walks in front
   if (busy || k === me.k || !G.friends.includes(k)) return; const w = walkers.find(w => w.k === k), old = me.k;
-  me.k = k; w.k = old; G.lead = k; G.buddy = old; [w.a, w.z] = [Math.max(w.a, .02), w.z]; hud(); event('lead-' + k);
+  me.k = k; w.k = old; G.lead = k; G.buddy = old; hud(); event('lead-' + k);
 }
 $('friends').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { leadWith(b.dataset.v); canvas.focus({ preventScroll: true }); } });
-for (const [k, [name, what]] of Object.entries(PARTY)) {
-  const b = document.createElement('button'), t = document.createElement('b'), d = document.createElement('small'); b.dataset.v = k; t.textContent = name; d.textContent = what; b.append(t, d);
-  b.addEventListener('click', () => { G.party = k; camp = null; showParty(); event('party-' + k); $('dMenu').close(); }); $('party').append(b);
-}
-const showParty = () => { for (const b of $('party').children) b.ariaPressed = String(b.dataset.v === (PARTY[G.party] ? G.party : 'buddy')); };
 
 // ---- touch, mouse and keys -------------------------------------------------------------------------------------
 let down = null;
@@ -393,7 +362,7 @@ function sprite(k, x, y, s = 1, v = 1, a = 1) { const [w, h, f] = THING[k]; g.gl
 function thing(k, x, y, s, a = 1) { const w = warmth(x, y - .3); if (w < 1) sprite(k, x, y, s, 0, a); if (w > 0) sprite(k, x, y, s, 1, w * a); }
 const shadow = (x, y, w, a = .3) => { g.fillStyle = `rgba(24,44,42,${a})`; g.beginPath(); g.ellipse((x - cam.x) * T, (y - cam.y) * T, w * T, w * .36 * T, 0, 0, 7); g.fill(); };
 function animal(w, now) {
-  const base = w.k === 'elder' || w.k === 'pup' ? 'otter' : w.k, fly = base === 'eagle', z = SIZE[w.k] * (w.z ?? 1), s = z * T;
+  const base = w.k === 'elder' || w.k === 'pup' ? 'otter' : w.k, fly = base === 'eagle', z = SIZE[w.k], s = z * T;
   const beat = fly ? Math.floor(now / 150) % 4 : w.moving ? Math.floor(w.step / .3) % 4 : 0, col = [0, 1, 0, 2][beat], row = w.dir === 'down' ? 0 : w.dir === 'up' ? 2 : 1;
   const lift = fly ? .42 + Math.sin(now / 340) * .06 : 0, puff = w.moving || fly ? 1 : 1 + Math.sin(now / 520 + w.x) * .012;
   g.save(); g.globalAlpha = w.a ?? 1; shadow(w.x, w.y + .02, z * (fly ? .22 : .27), fly ? .22 : .3);
@@ -489,7 +458,7 @@ $('play').addEventListener('click', async () => {
 $('player').addEventListener('click', () => { B.setPlayer(B.who === 'Player 1' ? 'Player 2' : 'Player 1'); startScreen(); });
 $('menu').addEventListener('click', () => {
   if (busy) return; const f = B.fights().filter(x => x.result !== 'restarted'), w = f.filter(x => x.result === 'won').length;
-  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and found ${G.friends.length} of 6 animals.${f.length ? ` You won ${w} of ${f.length} fights.` : ''} The game saves by itself on this phone.`; showParty(); $('partyBox').hidden = G.friends.length < 2; $('dMenu').showModal();
+  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and found ${G.friends.length} of 6 animals.${f.length ? ` You won ${w} of ${f.length} fights.` : ''} The game saves by itself on this phone.`; $('dMenu').showModal();
 });
 $('mClose').addEventListener('click', () => $('dMenu').close());
 $('mRules').addEventListener('click', () => { $('dMenu').close(); B.rules(); });

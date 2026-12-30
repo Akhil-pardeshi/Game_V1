@@ -8,7 +8,7 @@ Question: does exploring make you want the next fight? Pass mark: testers finish
 - Places turn from frost to green as you help them.
 - Fights use the code in `../hex-battle`. Difficulty rises after a win where nobody fell. A loss never changes it, and Try again replays the same board with the same team (Akhil, 2026-12-29).
 - Change team, in a fight or after a loss, restarts the same board with other animals.
-- Tap a head in the top bar to lead with that animal. The menu has four ways to show the party on the walk (`PARTY` in `world.js`): one friend beside you (default), only the leader, a close group, or gather when you stop.
+- One friend walks beside the leader, and the rest wait in the top bar (Akhil chose this over three other ways, 2026-12-30). Tap a head there to lead with that animal.
 - It saves on the device and writes one record per run (`runs`) and per fight (`fights`) to the page's database.
 
 ## Files
