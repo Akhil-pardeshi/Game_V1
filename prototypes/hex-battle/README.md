@@ -56,5 +56,5 @@ The goal of its own for Burrow Cities, the second land. On this page you now pic
 - **Skunk** (cost 1, passive): any drone it strikes turns to face away, so its red stripes turn too and its back is open. Akhil approved it as the third starter.
 - **Beat the drones** (`clear`) and **Beat the boss drone** (`boss`) are two more goals. They are not in the goal picker on this page; `../small-world/fights.js` uses them.
 - **Beacon**, the boss drone: strikes on its front do 1. On odd turns it fires three beams from its front, on even turns it blasts all 6 tiles around it. It cannot be lifted, pushed or knocked. The name is a placeholder.
-- `newBattle` takes a `setup`: `turns`, `kinds` (which drones), `captive` (an animal in a net that fights along once freed), `beside` (an animal that starts next to the heater), `noSkill`, `boss` (its health), `every` (0 means no new drones).
+- `newBattle` takes a `setup`: `turns`, `kinds` (which drones), `captive` (an animal in a net that fights along once freed), `beside` (an animal that starts next to the heater), `boss` (its health), `every` (0 means no new drones).
 - `begin({ coach })` shows tips during a fight. A coach is a function that looks at the fight and answers with one tip, or nothing.

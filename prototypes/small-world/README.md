@@ -3,7 +3,7 @@
 The first land of the game, rebuilt on 2026-12-30 as a starter map with tutorial fights (Akhil).
 
 - Pick a starter that costs 1 and has a passive skill: ferret, armadillo or skunk. The eagle (cost 2) joins after fight 2 and the gorilla (cost 3) in fight 5. The team never has more than these three here.
-- Eight needed fights: a stray Ram drone, the eagle's stove (5 turns), a trapped pup, the bridge's signal box, the gorilla in a net, the mill stove, the gate's signal box (these two in any order) and the boss drone.
+- Eight needed fights: a stray Ram drone, the eagle's stove (5 turns, teaches the eagle's Lift), a trapped pup, the bridge's signal box, the gorilla in a net, the mill stove, the gate's signal box (these two in any order) and the boss drone.
 - Five optional fights: two lost otters, the old camp, a drone patrol, the ruined tower and the last trapped otter. Each gives a part for the navigator.
 - The boss drone becomes the navigator: a button at the top that opens the map. It never walks along. Parts add functions to it. This is a first version, still to be discussed.
 - Tips show in fights 1 to 5 and the boss fight until each is won once. The menu turns them off, or on again.
@@ -28,7 +28,7 @@ Share of fights a careful computer player wins. People do better than it does, s
 
 | Fight | Normal | Hard | Expert |
 | --- | --- | --- | --- |
-| 2. The eagle's stove | 100% | 87% | 63% |
+| 2. The eagle's stove | 100% | 100% | 97% |
 | 3. Trapped pup | 95% | 79% | 79% |
 | 4. Bridge signal box | 93% | 75% | 73% |
 | 5. Gorilla in a net | 88% | 79% | 62% |

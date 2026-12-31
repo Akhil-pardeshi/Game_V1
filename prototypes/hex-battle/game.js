@@ -114,8 +114,7 @@ function draw() {
   $('turn').textContent = `Turn ${s.turn} of ${turnsOf(s)}` + (modeName() ? `, ${modeName()}` : '');
   $('end').classList.toggle('glow', !busy && s.status === 'playing' && animals(s).every(a => a.moved && a.acted));
   const u = pick && byId(s, pick);
-  popup(u);
-  guide(o);
+  guide(o); popup(u);
   $('undo').disabled = busy || !history.length; $('end').disabled = $('again').disabled = $('swap').disabled = busy;
   say(u);
 }
@@ -135,16 +134,18 @@ const SKILL = { // name, why it is grey, what to do next, icon
   tiger: ['Flame', 'There is no room for flames here.', 'Choose a direction to burn', '<path d="M54 2C60 26 88 36 86 64C84 86 68 98 50 98C30 98 14 84 16 62C18 48 28 42 30 28C40 34 42 42 42 50C54 40 58 22 54 2Z"/>'],
 };
 function popup(u) {
-  const b = $('skill'), on = u && SKILL[u.kind] && !busy && !mode && !lifted && !u.acted && !s.setup?.noSkill && s.status === 'playing';
-  b.hidden = !on; if (!on) { b.dataset.for = ''; return; }
+  const b = $('skill'), on = u && SKILL[u.kind] && !busy && !mode && !lifted && !u.acted && s.status === 'playing';
+  const ready = on && skillTargets(s, u).length > 0;
+  b.hidden = !on || (!ready && Boolean(tip?.tiles?.length)); // a grey button must not cover the tiles a tip points at
+  if (b.hidden) { b.dataset.for = ''; return; }
   // Prefer the side with fewer animals and drones on the three tiles the button touches.
-  const ready = skillTargets(s, u).length > 0, touched = { 1: [[-1, 1], [0, 1], [-1, 2]], '-1': [[0, -1], [1, -1], [1, -2]] };
+  const touched = { 1: [[-1, 1], [0, 1], [-1, 2]], '-1': [[0, -1], [1, -1], [1, -2]] };
   const crowd = side => touched[side].filter(([r, c]) => unitAt(s, u.r + r, u.c + c)).length;
   const side = u.c < 2 ? 1 : u.c > COLS - 3 ? -1 : crowd(1) <= crowd(-1) ? 1 : -1;
   b.style.top = top100(height(u.r, u.c) + .5);
   b.style.left = side > 0 ? (across(u.c) + .96) * 100 / WIDE + '%' : 'auto';
   b.style.right = side > 0 ? 'auto' : (WIDE - across(u.c) - .04) * 100 / WIDE + '%';
-  b.className = side > 0 ? 'right' : 'left';
+  b.className = (side > 0 ? 'right' : 'left') + (tip?.button === 'skill' ? ' hint' : '');
   b.innerHTML = `<svg viewBox="0 0 100 100" fill="#1c1a10" aria-hidden="true">${SKILL[u.kind][3]}</svg><span>${SKILL[u.kind][0]}</span>`;
   b.ariaDisabled = String(!ready);
   if (b.dataset.for !== u.id + u.r + u.c) { b.dataset.for = u.id + u.r + u.c; if (!calm.matches) b.animate([{ scale: .4, opacity: 0 }, { scale: 1.08, opacity: 1, offset: .7 }, { scale: 1 }], 160); }

@@ -71,7 +71,7 @@ const TEAM = ['ferret', 'armadillo', 'skunk', 'eagle', 'beaver', 'gorilla', 'tig
 // A fight on the world map can bring its own numbers instead of a level's.
 const setupOf = s => { if (s.setup) return s.setup; const l = RULES.levels[s.level - 1], n = RULES.extra[s.goal]; return { miner: 5, rocks: 3, rock: 2, ...l, start: l.start + n, cap: l.cap + n }; };
 // A setup can also hold: turns, kinds (which drones come), captive (an animal in the net instead of otters),
-// beside (an animal that starts next to the heater), noSkill, and boss (the boss's health).
+// beside (an animal that starts next to the heater), and boss (the boss's health).
 const turnsOf = s => s.setup?.turns ?? RULES.turns[s.goal];
 const captive = u => u.kind === 'otter' || Boolean(u.captive);
 const heavy = u => RULES[u.kind].size === 3; // too heavy to push or lift
@@ -247,7 +247,6 @@ function damage(a, t) { const k = RULES[a.kind], g = angle(a, t); if (t.kind ===
 const strikes = (s, u) => u.kind === 'otter' ? [] : s.units.filter(t => t.hp > 0 && ['foe', 'box', 'net', 'rock'].includes(t.side) && dist(u, t) === 1);
 
 function skillTargets(s, u) {
-  if (s.setup?.noSkill) return [];
   if (u.kind === 'eagle') return s.units.filter(t => t.hp > 0 && t !== u && ['foe', 'you'].includes(t.side) && !(RULES[t.kind].size > 1) && dist(u, t) === 1 && drops(s, u, t).length).map(t => [t.r, t.c]);
   const out = [];
   if (u.kind === 'tiger') return DIRS.flatMap(d => flameLine(s, u, d));

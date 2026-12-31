@@ -9,6 +9,30 @@ const TIPS = (() => {
     armadillo: 'The armadillo’s shell takes 1 off every hit, down to 1. A drone that hits it from the next tile is knocked back.',
     skunk: 'Every drone the skunk strikes turns to face away, and its red stripes turn with it. Now its back is open.',
   };
+  // How the eagle can save the heater this turn: [tile to stand on, drone, tile to drop it on].
+  const onHeater = s => drones(s).filter(d => threat(s, d).some(([r, c]) => unitAt(s, r, c)?.id === 'heater')).length;
+  function saves(s) {
+    const e = byId(s, 'eagle'), now = onHeater(s), out = []; if (!e || e.hp <= 0 || e.acted || !now) return out;
+    const spots = [[e.r, e.c], ...(e.moved ? [] : Object.keys(reach(s, e)).map(k => k.split(',').map(Number)))];
+    for (const [r, c] of spots) {
+      const t = structuredClone(s), u = byId(t, 'eagle'); u.r = r; u.c = c;
+      for (const [dr, dc] of skillTargets(t, u)) {
+        const d = unitAt(t, dr, dc); if (d.side !== 'foe') continue;
+        for (const to of drops(t, u, d)) { const [a, b] = [d.r, d.c]; [d.r, d.c] = to; const left = onHeater(t); [d.r, d.c] = [a, b]; if (left < now) out.push([[r, c], d.id, to]); }
+      }
+    }
+    return out;
+  }
+  // Lift, one step at a time: choose the eagle, fly next to the drone, tap Lift, tap the drone, tap where it lands.
+  function liftStep(c) {
+    const e = byId(c.s, 'eagle'), all = saves(c.s), beside = skillTargets(c.s, e).filter(([r, c2]) => unitAt(c.s, r, c2).side === 'foe'), here = all.filter(([p]) => p[0] === e.r && p[1] === e.c);
+    if (c.lifted) { const to = all.filter(([p, d]) => d === c.lifted && p[0] === e.r && p[1] === e.c).map(x => x[2]); return { text: 'Tap where to drop it. It keeps facing the same way, so its red stripes move along.' + (to.length ? ' On the marked tiles they miss the heater.' : ''), tiles: to }; }
+    if (c.mode === 'skill') return { text: 'Tap the drone to pick it up.', tiles: here.length ? at(byId(c.s, here[0][1])) : beside };
+    if (c.pick !== 'eagle') return { text: 'The eagle has a skill: Lift. It carries a drone away, so its shot misses the heater. Tap the eagle.', tiles: at(e) };
+    if (here.length || (e.moved && beside.length)) return { text: 'Tap the yellow Lift button beside the eagle.', button: 'skill' };
+    if (e.moved) return { text: 'The eagle is too far from a drone to lift it. Undo, the arrow at the bottom left, takes the move back.', button: 'undo' };
+    return { text: 'Lift works on a drone right next to the eagle. ' + (all.length ? 'Fly to a marked tile.' : 'Fly next to one.'), tiles: all.map(x => x[0]) };
+  }
   const free = c => c.s.units.find(u => captive(u) && u.side === 'you');
   return {
     ram: [
@@ -19,8 +43,9 @@ const TIPS = (() => {
       { id: 'passive', due: () => true, over: later, text: c => PASSIVE[c.me.kind] },
     ],
     stove: [
-      { id: 'two', due: () => true, over: c => animals(c.s).some(a => a.moved || a.acted) || c.s.turn > 1, text: () => 'Now you have two animals. Each gets one move and one strike every turn, in any order. The drones aim at the heater.', tiles: c => at(byId(c.s, 'heater')) },
-      { id: 'block', due: () => true, over: c => c.s.turn > 1, text: c => hitBy(c.s, byId(c.s, 'heater')) ? 'Red stripes still reach the heater. Strike a drone, or stand in between: the first thing in the line takes the hit.' : 'The heater is safe this turn. Tap End turn when you are ready.', button: c => hitBy(c.s, byId(c.s, 'heater')) ? '' : 'end' },
+      { id: 'two', due: () => true, over: c => c.pick === 'eagle' || animals(c.s).some(a => a.moved || a.acted) || c.s.turn > 1, text: () => 'Now you have two animals. Each gets one move and one action every turn, in any order. The drones aim at the heater. Tap the eagle first.', tiles: c => at(byId(c.s, 'eagle')) },
+      { id: 'lift', due: () => true, over: c => c.log.lift > 0 || c.s.turn > c.since + 1 || !(byId(c.s, 'eagle')?.hp > 0), skip: c => byId(c.s, 'eagle').acted, text: c => liftStep(c).text, tiles: c => liftStep(c).tiles, button: c => liftStep(c).button },
+      { id: 'block', due: () => true, over: later, text: c => hitBy(c.s, byId(c.s, 'heater')) ? 'Red stripes still reach the heater. Strike a drone, or stand in between: the first thing in the line takes the hit.' : 'The heater is safe this turn. Tap End turn when you are ready.', button: c => hitBy(c.s, byId(c.s, 'heater')) ? '' : 'end' },
       PAD,
       { id: 'rings', due: () => true, over: later, text: () => 'A yellow ring means one thing left, and a grey ring means finished. The heater has to last until turn 5 ends.' },
     ],
@@ -28,7 +53,7 @@ const TIPS = (() => {
       { id: 'net', due: c => !free(c), over: c => animals(c.s).some(a => a.moved || a.acted) || c.s.turn > 1, text: c => 'The pup is trapped. Stand next to it and tap it to cut the net.' + (c.net > 1 ? ' The number shows how many cuts it needs.' : ''), tiles: c => at(c.s.units.find(captive)) },
       { id: 'exit', due: free, over: c => c.s.turn > c.since + 1, text: () => 'The pup is loose. You move it like your own animals, 2 tiles a turn. Bring it to the green tiles.', tiles: c => at(free(c)) },
       { id: 'undo', due: c => c.s.turn === 1, over: later, text: () => 'Changed your mind? Undo takes back moves and strikes, one by one, until you end the turn.', button: () => 'undo' },
-      { id: 'lift', due: () => true, over: c => c.log.lift > 0 || c.s.turn > c.since + 1, text: c => c.pick === 'eagle' ? 'The yellow button beside the eagle is its skill. Lift picks up a drone or a small friend next to it and drops it up to 2 tiles away.' : 'New: the eagle can use its skill. Tap the eagle.', tiles: c => c.pick === 'eagle' ? [] : at(byId(c.s, 'eagle')), button: c => c.pick === 'eagle' ? 'skill' : '' },
+      { id: 'carry', due: c => free(c) && byId(c.s, 'eagle')?.hp > 0, over: c => c.log.lift > 0 || c.s.turn > c.since + 1, text: () => 'Lift works on small friends too: the eagle can carry the pup up to 2 tiles, even over walls.', tiles: c => at(byId(c.s, 'eagle')) },
       PAD,
     ],
     mast: [
@@ -49,12 +74,13 @@ const TIPS = (() => {
 // A coach for one fight: it keeps track of which tips are finished.
 function newCoach(id) {
   const over = {}, since = {};
-  return ({ s, pick, log }) => {
-    const c = { s, pick, log, me: byId(s, s.team[0]), net: s.setup?.net };
+  return ({ s, pick, mode, lifted, log }) => {
+    const c = { s, pick, mode, lifted, log, me: byId(s, s.team[0]), net: s.setup?.net };
     for (const t of TIPS[id]) {
       if (over[t.id]) continue;
       if (!(t.id in since)) { if (!t.due(c)) continue; since[t.id] = s.turn; }
       if (t.over({ ...c, since: since[t.id] })) { over[t.id] = 1; continue; }
+      if (t.skip?.(c)) continue; // nothing to say right now
       return { id: t.id, text: t.text(c), tiles: t.tiles?.(c), button: t.button?.(c) };
     }
     return null;

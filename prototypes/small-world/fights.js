@@ -5,7 +5,7 @@ const RB = ['ram', 'beam'];
 const LAND_FIGHTS = {
   // Needed, in this order
   ram: { goal: 'clear', seed: 14, all: { start: 1, cap: 1, every: 0, tough: 3, turns: 12, power: -1, kinds: ['ram'] } },
-  stove: { goal: 'hold', seed: 170, all: { turns: 5, beside: 'eagle', noSkill: true, kinds: RB },
+  stove: { goal: 'hold', seed: 124, all: { turns: 5, beside: 'eagle', kinds: RB },
     easy: { start: 1, cap: 2, every: 2, tough: 0, heater: 6 }, normal: { start: 2, cap: 3, every: 2, tough: 0, heater: 6 }, hard: { start: 3, cap: 4, every: 2, tough: 1, heater: 5 }, expert: { start: 3, cap: 4, every: 1, tough: 1, heater: 4, power: 1 } },
   pup: { goal: 'rescue', all: { otters: 1, kinds: RB },
     easy: { start: 2, cap: 2, every: 3, tough: 0, net: 1 }, normal: { start: 3, cap: 3, every: 3, tough: 0, net: 2 }, hard: { start: 4, cap: 5, every: 1, tough: 1, net: 3, power: 1 }, expert: { start: 5, cap: 6, every: 1, tough: 1, net: 3, power: 1 } },
