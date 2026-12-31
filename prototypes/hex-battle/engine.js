@@ -6,11 +6,12 @@ const DIRS = [[-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1], [0, -1]]; // up, then c
 const height = (r, c) => r + c / 2; // how far down the board a tile is, in tiles
 const RULES = {
   version: 'hex2', maxRubble: 2, points: 6,
-  turns: { break: 10, rescue: 10, hold: 10, escort: 10 },
-  extra: { break: 0, rescue: 1, hold: 1, escort: 0 }, // more drones than the level says, because animals reach about 40% more tiles than on squares
+  turns: { break: 10, rescue: 10, hold: 10, escort: 10, clear: 10, boss: 10 }, // a fight's own setup can change this
+  extra: { break: 0, rescue: 1, hold: 1, escort: 0, clear: 0, boss: 0 }, // more drones than the level says, because animals reach about 40% more tiles than on squares
   // Size is what an animal costs when you choose a team.
   ferret: { size: 1, hp: 3, move: 4, hit: 1, side: 1, back: 2 },
   armadillo: { size: 1, hp: 3, move: 3, hit: 1, side: 1, back: 1, armor: 1 },
+  skunk: { size: 1, hp: 3, move: 3, hit: 1, side: 1, back: 1 }, // a drone it strikes turns to face away from it
   eagle: { size: 2, hp: 4, move: 3, hit: 1, side: 1, back: 1 },
   beaver: { size: 2, hp: 5, move: 3, hit: 2, side: 0, back: 1, gnaw: true },
   gorilla: { size: 3, hp: 6, move: 2, hit: 2, side: 1, back: 1 },
@@ -20,6 +21,8 @@ const RULES = {
   beam: { hp: 4, move: 3, hit: 2, range: 5 },
   burst: { hp: 5, move: 2, hit: 2 },
   ram: { hp: 3, move: 2, hit: 2, range: 4 },
+  // The boss of the Dim Flats. Odd turns: three beams from its front. Even turns: all 6 tiles around it. A strike on its front does 1.
+  beacon: { size: 3, hp: 14, move: 1, hit: 2, range: 3 },
   // The box has 1 to 4 more health than on squares, because animals reach about 40% more tiles here.
   // One entry per level: drones at the start, most at once, turns between arrivals, extra drone health,
   // box and heater health, trapped otters, and cuts needed to open each net.
@@ -63,10 +66,15 @@ const MODES = {
     escort: { start: 6, cap: 8, every: 1, tough: 3, miner: 4, rocks: 4, rock: 4, power: 1, speed: 1 },
   },
 };
-const GOALS = ['break', 'rescue', 'hold', 'escort'];
-const TEAM = ['ferret', 'armadillo', 'eagle', 'beaver', 'gorilla', 'tiger'];
+const GOALS = ['break', 'rescue', 'hold', 'escort']; // the small world also uses 'clear' (beat every drone) and 'boss'
+const TEAM = ['ferret', 'armadillo', 'skunk', 'eagle', 'beaver', 'gorilla', 'tiger'];
 // A fight on the world map can bring its own numbers instead of a level's.
 const setupOf = s => { if (s.setup) return s.setup; const l = RULES.levels[s.level - 1], n = RULES.extra[s.goal]; return { miner: 5, rocks: 3, rock: 2, ...l, start: l.start + n, cap: l.cap + n }; };
+// A setup can also hold: turns, kinds (which drones come), captive (an animal in the net instead of otters),
+// beside (an animal that starts next to the heater), noSkill, and boss (the boss's health).
+const turnsOf = s => s.setup?.turns ?? RULES.turns[s.goal];
+const captive = u => u.kind === 'otter' || Boolean(u.captive);
+const heavy = u => RULES[u.kind].size === 3; // too heavy to push or lift
 const cost = team => team.reduce((n, k) => n + RULES[k].size, 0);
 
 const key = (r, c) => r + ',' + c;
@@ -104,7 +112,7 @@ function makeBoard(s) {
     }
     const open = (r, c) => DIRS.filter(d => inside(r + d[0], c + d[1]) && !isWall(s, r + d[0], c + d[1])).length;
     const pick = (from, to, c1, c2, sides) => { const o = between(from, to).filter(([r, c]) => c >= c1 && c <= c2 && !isWall(s, r, c) && open(r, c) >= sides); return o.length ? choice(s, o) : null; };
-    const spot = s.goal === 'break' ? pick(1, 2, 1, 5, 5) : s.goal === 'rescue' ? pick(0, 1, 0, 6, 3) : s.goal === 'escort' ? pick(0, .5, 1, 5, 3) : pick(4, 5, 1, 5, 5);
+    const spot = ['break', 'boss', 'clear'].includes(s.goal) ? pick(1, 2, 1, 5, 5) : s.goal === 'rescue' ? pick(0, 1, 0, 6, 3) : s.goal === 'escort' ? pick(0, .5, 1, 5, 3) : pick(4, 5, 1, 5, 5);
     const t1 = pick(4, 5, 0, 6, 3), t2 = pick(0, 2, 0, 6, 3);
     if (!spot || !t1 || !t2 || s.walls.length < 8 || s.walls.length > 12 || [t1, t2].some(t => same(t, ...spot))) continue;
     // Every open tile must be reachable on foot, without passing the goal piece.
@@ -117,7 +125,7 @@ function makeBoard(s) {
 }
 
 function addDrone(s, r, c) {
-  const kinds = ['beam', 'burst', 'ram'], count = k => drones(s).filter(d => d.kind === k).length;
+  const kinds = s.setup?.kinds || ['beam', 'burst', 'ram'], count = k => drones(s).filter(d => d.kind === k).length;
   const low = Math.min(...kinds.map(count)), kind = choice(s, kinds.filter(k => count(k) === low));
   const d = { id: 'd' + ++s.made, kind, side: 'foe', r, c, dir: 3 };
   const l = setupOf(s); d.hp = d.max = RULES[kind].hp + l.tough; if (l.power) d.power = l.power; if (l.speed) d.speed = l.speed;
@@ -133,8 +141,8 @@ function newBattle(goal = 'break', level = 1, seed = 1, team = ['ferret', 'goril
   team.forEach((kind, i) => s.units.push(you(kind, 6 - Math.floor(row[i] / 2), row[i])));
   if (goal === 'break') s.units.push({ id: 'box', kind: 'box', side: 'box', r: spot[0], c: spot[1], hp: l.box, max: l.box, dir: 3 });
   if (goal === 'rescue') {
-    const trap = (id, p) => s.units.push({ ...you('otter', ...p), id, side: 'net', net: l.net });
-    trap('otter', spot);
+    const trap = (id, p, kind = 'otter') => s.units.push({ ...you(kind, ...p), id, side: 'net', net: l.net });
+    if (l.captive) { trap(l.captive, spot, l.captive); s.units.at(-1).captive = true; } else trap('otter', spot);
     if (l.otters > 1) { // the second one goes as far away as the top rows allow
       const o = CELLS.filter(([r, c]) => height(r, c) <= 2 && free(s, r, c));
       const far = p => steps(p[0] - spot[0], p[1] - spot[1]);
@@ -142,6 +150,8 @@ function newBattle(goal = 'break', level = 1, seed = 1, team = ['ferret', 'goril
     }
   }
   if (goal === 'hold') s.units.push({ id: 'heater', kind: 'heater', side: 'home', r: spot[0], c: spot[1], hp: l.heater, max: l.heater, dir: 0 });
+  if (l.beside) { const u = byId(s, l.beside), p = DIRS.map(d => [spot[0] + d[0], spot[1] + d[1]]).find(p => free(s, ...p)); if (u && p) [u.r, u.c] = p; }
+  if (goal === 'boss') s.units.push({ id: 'beacon', kind: 'beacon', side: 'foe', r: spot[0], c: spot[1], hp: l.boss, max: l.boss, dir: 3, power: l.power || 0 });
   if (goal === 'escort') {
     s.gate = spot;
     const c = choice(s, [0, 2, 4, 6]);
@@ -232,11 +242,12 @@ function angle(a, t) {
   const turn = (d - t.dir + 6) % 6;
   return turn === 3 ? 'back' : turn === 2 || turn === 4 ? 'side' : 'front';
 }
-function damage(a, t) { const k = RULES[a.kind], g = angle(a, t); return k.hit + (g === 'front' ? 0 : k[g]); }
+function damage(a, t) { const k = RULES[a.kind], g = angle(a, t); if (t.kind === 'beacon' && g === 'front') return 1; return k.hit + (g === 'front' ? 0 : k[g]); }
 // Enemies next to the unit, and a trapped otter it can free.
 const strikes = (s, u) => u.kind === 'otter' ? [] : s.units.filter(t => t.hp > 0 && ['foe', 'box', 'net', 'rock'].includes(t.side) && dist(u, t) === 1);
 
 function skillTargets(s, u) {
+  if (s.setup?.noSkill) return [];
   if (u.kind === 'eagle') return s.units.filter(t => t.hp > 0 && t !== u && ['foe', 'you'].includes(t.side) && !(RULES[t.kind].size > 1) && dist(u, t) === 1 && drops(s, u, t).length).map(t => [t.r, t.c]);
   const out = [];
   if (u.kind === 'tiger') return DIRS.flatMap(d => flameLine(s, u, d));
@@ -278,10 +289,12 @@ function drops(s, u, t) {
 function hurt(s, t, n, log) { t.hp = Math.max(0, t.hp - n); log.push({ type: 'hurt', id: t.id, n, down: !t.hp }); }
 function settle(s) {
   if (s.status !== 'playing') return;
-  const pups = s.units.filter(u => u.kind === 'otter');
+  const pups = s.units.filter(captive);
   // An otter that reaches the exit row leaves the board.
   for (const o of pups) if (o.side === 'you' && o.hp > 0 && isExit(o.r, o.c)) { o.side = 'safe'; o.exit = [o.r, o.c]; o.r = -9; }
   if (s.goal === 'break' && byId(s, 'box').hp <= 0) s.status = 'won';
+  else if (s.goal === 'boss' && byId(s, 'beacon').hp <= 0) s.status = 'won';
+  else if (s.goal === 'clear' && !drones(s).length) s.status = 'won';
   else if (s.goal === 'hold' && byId(s, 'heater').hp <= 0) s.status = 'lost-heater';
   else if (s.goal === 'escort' && byId(s, 'miner').hp <= 0) s.status = 'lost-miner';
   else if (s.goal === 'escort' && isGate(s, byId(s, 'miner').r, byId(s, 'miner').c)) s.status = 'won';
@@ -303,8 +316,8 @@ function act(s, a) {
     u.acted = true;
     if (a.type === 'strike') {
       const t = byId(s, a.target);
-      if (t.side === 'net') { t.net = RULES[u.kind].gnaw ? 0 : t.net - 1; if (!t.net) { t.side = 'you'; t.moved = false; t.acted = true; } log.push({ type: 'cut', id: u.id, target: t.id, open: !t.net }); }
-      else { log.push({ type: 'strike', id: u.id, target: t.id, angle: angle(u, t) }); hurt(s, t, damage(u, t), log); }
+      if (t.side === 'net') { t.net = RULES[u.kind].gnaw ? 0 : t.net - 1; if (!t.net) { t.side = 'you'; t.moved = false; t.acted = t.kind === 'otter'; } log.push({ type: 'cut', id: u.id, target: t.id, open: !t.net }); }
+      else { log.push({ type: 'strike', id: u.id, target: t.id, angle: angle(u, t) }); hurt(s, t, damage(u, t), log); if (u.kind === 'skunk' && t.side === 'foe' && t.hp > 0) { t.dir = DIRS.findIndex(x => u.r + x[0] === t.r && u.c + x[1] === t.c); log.push({ type: 'turn', id: t.id }); } }
     } else if (a.type === 'lift') {
       const t = byId(s, a.target);
       log.push({ type: 'lift', id: u.id, target: t.id, from: [t.r, t.c], to: [a.r, a.c] });
@@ -321,7 +334,7 @@ function act(s, a) {
     } else if (a.type === 'wave') {
       const t = unitAt(s, a.r, a.c), d = [Math.sign(a.r - u.r), Math.sign(a.c - u.c)], from = [t.r, t.c];
       let n = 0;
-      if (t.side !== 'box') while (n < 2 && free(s, t.r + d[0], t.c + d[1])) { t.r += d[0]; t.c += d[1]; n++; }
+      if (t.side !== 'box' && !(t.side === 'foe' && heavy(t))) while (n < 2 && free(s, t.r + d[0], t.c + d[1])) { t.r += d[0]; t.c += d[1]; n++; }
       log.push({ type: 'wave', id: u.id, target: t.id, from, to: [t.r, t.c], hit: n < 2 });
       if (n < 2 && t.side !== 'you') hurt(s, t, 1, log);
     }
@@ -331,9 +344,16 @@ function act(s, a) {
 }
 
 // Tiles a drone will hit when the turn ends, from where it stands now.
+const fan = (s, d) => [0, 5, 1].map(k => { // the three beams of the boss
+  const out = [], [a, b] = DIRS[(d.dir + k) % 6];
+  for (let i = 1; i <= RULES.beacon.range; i++) { const r = d.r + a * i, c = d.c + b * i; if (!inside(r, c) || isWall(s, r, c)) break; out.push([r, c]); if (rubbleAt(s, r, c) >= 0 || unitAt(s, r, c)) break; }
+  return out;
+});
+const blast = (s, d) => d.kind === 'burst' || (d.kind === 'beacon' && s.turn % 2 === 0);
 function threat(s, d) {
   const out = [];
-  if (d.kind === 'burst') return DIRS.map(x => [d.r + x[0], d.c + x[1]]).filter(([r, c]) => inside(r, c) && !isWall(s, r, c));
+  if (d.kind === 'beacon' && !blast(s, d)) return fan(s, d).flat();
+  if (blast(s, d)) return DIRS.map(x => [d.r + x[0], d.c + x[1]]).filter(([r, c]) => inside(r, c) && !isWall(s, r, c));
   for (let i = 1; i <= RULES[d.kind].range; i++) {
     const r = d.r + DIRS[d.dir][0] * i, c = d.c + DIRS[d.dir][1] * i;
     if (!inside(r, c) || isWall(s, r, c)) break;
@@ -345,7 +365,8 @@ function threat(s, d) {
 const blow = (d, t) => Math.max(1, RULES[d.kind].hit + (d.power || 0) - (RULES[t.kind]?.armor || 0));
 const harms = (d, t) => t.side !== 'net' && !(d.kind === 'burst' && t.side === 'box');
 function fire(s, d) {
-  const tiles = threat(s, d), shot = { type: 'fire', id: d.id, kind: d.kind, from: [d.r, d.c], tiles }, log = [shot];
+  const tiles = threat(s, d), shot = { type: 'fire', id: d.id, kind: d.kind, from: [d.r, d.c], tiles, blast: blast(s, d) }, log = [shot];
+  if (d.kind === 'beacon' && !shot.blast) shot.lines = fan(s, d);
   for (const [r, c] of tiles) {
     const i = rubbleAt(s, r, c), t = unitAt(s, r, c);
     if (i >= 0) s.rubble.splice(i, 1);
@@ -360,7 +381,7 @@ function fire(s, d) {
   const a = s.units.find(u => u.kind === 'armadillo' && u.hp > 0 && dist(u, d) === 1 && log.some(e => e.type === 'hurt' && e.id === u.id));
   if (a && d.hp > 0) {
     const p = [d.r * 2 - a.r, d.c * 2 - a.c];
-    if (free(s, ...p)) { d.r = p[0]; d.c = p[1]; }
+    if (free(s, ...p) && !heavy(d)) { d.r = p[0]; d.c = p[1]; }
     log.push({ type: 'knock', id: a.id, target: d.id, from: shot.stop, to: [d.r, d.c] });
     hurt(s, d, 1, log);
   }
@@ -376,7 +397,7 @@ function burn(s) {
 // Each drone picks the spot and direction that hurts most, sharing targets with the others.
 function droneMove(s, d, planned) {
   const from = [d.r, d.c], spots = [from, ...Object.keys(reach(s, d)).map(k => k.split(',').map(Number))];
-  const pups = s.units.filter(u => u.kind === 'otter' && u.hp > 0 && u.side !== 'safe');
+  const pups = s.units.filter(u => captive(u) && u.hp > 0 && u.side !== 'safe');
   const focus = byId(s, 'heater') || byId(s, 'miner') || byId(s, 'box') || pups.find(o => o.side === 'you') || pups[0], prey = [...animals(s), ...(['hold', 'escort'].includes(s.goal) ? [focus] : [])];
   let best = null;
   for (const [r, c] of spots) {
@@ -390,11 +411,11 @@ function droneMove(s, d, planned) {
         // On the first turn only one drone may aim at the heater, so no fight is lost before it starts.
         if (s.turn === 1 && h.side === 'home' && planned[h.id]) { v -= 12; continue; }
         const left = h.hp - (planned[h.id] || 0), hit = blow(d, h);
-        if (h.side === 'you' || h.side === 'home') v += (left <= 0 ? 2 : 10 + (left <= hit ? 4 : 0)) + (h.kind === 'otter' || h.side === 'home' ? 3 : 0);
+        if (h.side === 'you' || h.side === 'home') v += (left <= 0 ? 2 : 10 + (left <= hit ? 4 : 0)) + (captive(h) || h.side === 'home' ? 3 : 0);
         else v -= h.side === 'rock' ? 1 : 12;
       }
       v += v > 5 ? near * .2 : -near;
-      v -= dist(d, focus) * (s.goal === 'break' ? .4 : .1);
+      if (focus) v -= dist(d, focus) * (s.goal === 'break' ? .4 : .1);
       if (!best || v > best.v + 1e-9) best = { v, r, c, dir };
     }
   }
@@ -416,10 +437,10 @@ function arrive(s) {
   return log;
 }
 function nextTurn(s) {
-  if (s.turn >= RULES.turns[s.goal]) { s.status = s.goal === 'hold' ? 'won' : 'lost-time'; return; }
+  if (s.turn >= turnsOf(s)) { s.status = s.goal === 'hold' ? 'won' : 'lost-time'; return; }
   s.turn++;
   animals(s).forEach(a => { a.moved = false; a.acted = a.kind === 'otter'; });
   const l = setupOf(s);
-  if (s.turn % l.every === 0 && drones(s).length < l.cap && s.turn < RULES.turns[s.goal]) s.pad = arrival(s, 3);
+  if (l.every && s.turn % l.every === 0 && drones(s).length < l.cap && s.turn < turnsOf(s)) s.pad = arrival(s, 3);
 }
-if (typeof module !== 'undefined') module.exports = { RULES, MODES, GOALS, minerWay, minerPlan, minerWalk, isGate, helped, TEAM, cost, burn, blow, ROWS, COLS, DIRS, CELLS, steps, height, isExit, isWall, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };
+if (typeof module !== 'undefined') module.exports = { RULES, MODES, turnsOf, captive, heavy, blast, fan, GOALS, minerWay, minerPlan, minerWalk, isGate, helped, TEAM, cost, burn, blow, ROWS, COLS, DIRS, CELLS, steps, height, isExit, isWall, newBattle, reach, strikes, skillTargets, drops, act, threat, harms, fire, arrive, aimAll, nextTurn, animals, drones, byId, unitAt, dist, damage };

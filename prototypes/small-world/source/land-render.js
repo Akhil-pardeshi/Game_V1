@@ -1,6 +1,6 @@
 // node land-render.js <outdir> [ground]: paints the ground (80 px a tile) and every object (128 px a tile).
 const { chromium } = require('playwright'), fs = require('fs'), T = 80;
-const src = ['../../battle-test/art-source/paint.js', '../../battle-test/art-source/cast.js', '../map.js', 'walk.js', 'land.js'].map(f => fs.readFileSync(__dirname + '/' + f, 'utf8')).join('\n');
+const src = ['../../battle-test/art-source/paint.js', '../../battle-test/art-source/cast.js', '../../hex-battle/art-source/flats.js', '../map.js', 'walk.js', 'land.js'].map(f => fs.readFileSync(__dirname + '/' + f, 'utf8')).join('\n');
 const out = process.argv[2] || '.', what = process.argv[3];
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1760, height: 760 } }); p.on('pageerror', e => console.log(e.message));

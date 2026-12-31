@@ -9,14 +9,14 @@ const wrap = (f, h) => `<g filter="url(#${f})">${h}</g>`;
 function ground(warm, T, x0, y0, x1, y1) { // T is the size of a tile
   const P = PAL[warm], W0 = MW * T, H0 = MH * T, at = (r, c) => MAP[Math.max(0, Math.min(MH - 1, r))][Math.max(0, Math.min(MW - 1, c))];
   seed = 77; let h = `<rect width="${W0}" height="${H0}" fill="${P.base}"/>`, a = '';
-  for (let i = 0; i < 420; i++) a += blob(rnd(0, W0), rnd(0, H0), rnd(30, 110), rnd(18, 60), pick([P.dark, P.light, P.light, P.base]), .45);
+  for (let i = 0; i < MW * MH * .455; i++) a += blob(rnd(0, W0), rnd(0, H0), rnd(30, 110), rnd(18, 60), pick([P.dark, P.light, P.light, P.base]), .45);
   h += wrap('gouache', a); a = '';
   // forest floor
   MAP.forEach((row, r) => [...row].forEach((t, c) => { if (t === '#') a += flat(ell((c + .5) * T, (r + .5) * T, T * .78, T * .74, 0, 20), P.wood); }));
   h += wrap('gouache', a); a = '';
   // paved floor of the ruins
   let b = ''; seed = 5;
-  for (let r = 9; r < 17; r++) for (let c = 1; c < 21; c++) if (at(r, c) !== '#' && rnd() < .42) { const x = c * T + rnd(4, 20), y = r * T + rnd(4, 20), w = T * rnd(.55, .9), q = T * rnd(.5, .8); b += flat(poly([[x, y], [x + w, y + rnd(-5, 5)], [x + w + rnd(-6, 6), y + q], [x + rnd(-6, 6), y + q]], 9), pick(warm ? ['#b9c09a', '#a8b28c', '#c4c9a6'] : ['#a3aeaa', '#959f9e', '#b2bcb6']), .75); }
+  for (let r = PAVED[0]; r < PAVED[1]; r++) for (let c = 1; c < 21; c++) if (at(r, c) !== '#' && rnd() < .42) { const x = c * T + rnd(4, 20), y = r * T + rnd(4, 20), w = T * rnd(.55, .9), q = T * rnd(.5, .8); b += flat(poly([[x, y], [x + w, y + rnd(-5, 5)], [x + w + rnd(-6, 6), y + q], [x + rnd(-6, 6), y + q]], 9), pick(warm ? ['#b9c09a', '#a8b28c', '#c4c9a6'] : ['#a3aeaa', '#959f9e', '#b2bcb6']), .75); }
   h += wrap('gouache', b);
   // path
   const cells = []; MAP.forEach((row, r) => [...row].forEach((t, c) => { if (':G='.includes(t)) cells.push([r, c]); }));
@@ -31,10 +31,10 @@ function ground(warm, T, x0, y0, x1, y1) { // T is the size of a tile
   h += wrap('gouache', a);
   // tufts, flowers and snow, away from paths and water
   const free = t => t === '.' || t === '#' || 'bpwlr'.includes(t); a = ''; seed = 31;
-  for (let i = 0; i < 1500; i++) { const x = rnd(0, W0), y = rnd(0, H0), t = at(Math.floor(y / T), Math.floor(x / T)); if (!free(t)) continue; const c = pick(P.tuft); for (let k = 0; k < 3; k++) { const l = rnd(-9, 9); a += flat(taper([x + k * 4, y], [x + k * 4 + l * .2, y - 8], [x + k * 4 + l, y - rnd(10, 20)], 5, 1), c); } }
+  for (let i = 0; i < MW * MH * 1.62; i++) { const x = rnd(0, W0), y = rnd(0, H0), t = at(Math.floor(y / T), Math.floor(x / T)); if (!free(t)) continue; const c = pick(P.tuft); for (let k = 0; k < 3; k++) { const l = rnd(-9, 9); a += flat(taper([x + k * 4, y], [x + k * 4 + l * .2, y - 8], [x + k * 4 + l, y - rnd(10, 20)], 5, 1), c); } }
   h += a; a = '';
-  if (warm) { seed = 41; for (let i = 0; i < 420; i++) { const x = rnd(0, W0), y = rnd(0, H0); if (at(Math.floor(y / T), Math.floor(x / T)) !== '.') continue; const c = pick(['#fff6ea', '#f6c6d0', '#ffe07a', '#c9b6ee', '#fff6ea']); for (let q = 0; q < 5; q++) a += flat(ell(x + Math.cos(q * 1.257) * 4.4, y + Math.sin(q * 1.257) * 4, 3.6, 3, q, 10), c); a += flat(ell(x, y, 2.4, 2.2, 0, 10), '#e9a52e'); } h += a; }
-  else { seed = 43; let sh = '', li = ''; for (let i = 0; i < 150; i++) { const x = rnd(0, W0), y = rnd(0, H0), t = at(Math.floor(y / T), Math.floor(x / T)); if (t !== '.' && t !== '#') continue; const w = rnd(24, 74), q = w * rnd(.4, .6); for (let k = 0; k < 4; k++) { const dx = rnd(-w, w) * .7, dy = rnd(-q, q) * .6; sh += flat(ell(x + dx + 3, y + dy + 6, w * .6, q * .6, 0, 18), '#b3c9d2'); li += flat(ell(x + dx, y + dy, w * .58, q * .56, 0, 18), '#eef5f4'); } } h += wrap('gouache', sh + li); }
+  if (warm) { seed = 41; for (let i = 0; i < MW * MH * .455; i++) { const x = rnd(0, W0), y = rnd(0, H0); if (at(Math.floor(y / T), Math.floor(x / T)) !== '.') continue; const c = pick(['#fff6ea', '#f6c6d0', '#ffe07a', '#c9b6ee', '#fff6ea']); for (let q = 0; q < 5; q++) a += flat(ell(x + Math.cos(q * 1.257) * 4.4, y + Math.sin(q * 1.257) * 4, 3.6, 3, q, 10), c); a += flat(ell(x, y, 2.4, 2.2, 0, 10), '#e9a52e'); } h += a; }
+  else { seed = 43; let sh = '', li = ''; for (let i = 0; i < MW * MH * .162; i++) { const x = rnd(0, W0), y = rnd(0, H0), t = at(Math.floor(y / T), Math.floor(x / T)); if (t !== '.' && t !== '#') continue; const w = rnd(24, 74), q = w * rnd(.4, .6); for (let k = 0; k < 4; k++) { const dx = rnd(-w, w) * .7, dy = rnd(-q, q) * .6; sh += flat(ell(x + dx + 3, y + dy + 6, w * .6, q * .6, 0, 18), '#b3c9d2'); li += flat(ell(x + dx, y + dy, w * .58, q * .56, 0, 18), '#eef5f4'); } } h += wrap('gouache', sh + li); }
   h += `<rect width="${W0}" height="${H0}" filter="url(#tone)" opacity=".2" style="mix-blend-mode:soft-light"/>`;
   return `<svg width="${x1 - x0}" height="${y1 - y0}" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}">${FILTERS}${h}</svg>`;
 }

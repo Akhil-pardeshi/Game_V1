@@ -2,24 +2,28 @@
 const $ = id => document.getElementById(id);
 // The same battle also runs inside the small world (prototypes/small-world), which starts each fight itself.
 const WORLD = 'world' in document.body.dataset, KEY = WORLD ? 'dim-' : 'hex-';
-const NAMES = { ferret: 'Ferret', armadillo: 'Armadillo', eagle: 'Eagle', beaver: 'Beaver', gorilla: 'Gorilla', tiger: 'Tiger', otter: 'Otter', beam: 'Beam drone', burst: 'Burst drone', ram: 'Ram drone', box: 'Signal box', heater: 'Heater', mole: 'Miner', rock: 'Fallen rock' };
-const GOAL = { break: 'Break the signal box', rescue: 'Rescue survivors', hold: 'Survival mode', escort: 'Escort the miner' };
+const NAMES = { ferret: 'Ferret', armadillo: 'Armadillo', skunk: 'Skunk', eagle: 'Eagle', beaver: 'Beaver', gorilla: 'Gorilla', tiger: 'Tiger', otter: 'Otter', beam: 'Beam drone', burst: 'Burst drone', ram: 'Ram drone', box: 'Signal box', heater: 'Heater', mole: 'Miner', rock: 'Fallen rock', beacon: 'Beacon' };
+const GOAL = { break: 'Break the signal box', rescue: 'Rescue survivors', hold: 'Survival mode', escort: 'Escort the miner', clear: 'Beat the drones', boss: 'Beat the boss drone' };
 const MODE = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
 // Used on the team screen and in the rules.
-const ELEMENT = { ferret: 'Space', armadillo: 'Earth', eagle: 'Wind', beaver: 'Water', gorilla: 'Earth', tiger: 'Fire' };
+const ELEMENT = { ferret: 'Space', armadillo: 'Earth', skunk: 'Fire', eagle: 'Wind', beaver: 'Water', gorilla: 'Earth', tiger: 'Fire' };
 const ABOUT = {
   ferret: 'moves the farthest, uses the two tunnels, and does the most damage from behind.',
   armadillo: 'takes 1 less damage from drones. A drone that hits it from the next tile is knocked back for 1 damage.',
+  skunk: 'turns every drone it strikes to face away. The shot goes the other way, and its back is open.',
   eagle: 'flies over walls. Its Lift carries a drone, a small animal or a freed otter up to 2 tiles away.',
   beaver: 'opens any net in one bite. Its Wave pushes a drone or an ally 2 tiles, from up to 3 tiles away. Large allies stay put. A drone that hits something takes 1 damage.',
   gorilla: 'has the most health. Its Rubble makes a wall or does 1 damage, up to 3 tiles away.',
   tiger: 'burns up to 3 tiles in a line for 1 damage. Drones still in the flames when you end the turn lose 1 more, and none will walk into them.',
 };
+const last10 = g => s?.goal === g ? turnsOf(s) : RULES.turns[g];
 const AIM = {
-  break: () => `Break the box before turn ${RULES.turns.break} ends. More drones keep coming, so beating them does not win.`,
-  rescue: () => `Cut every otter loose and get them all to the green tiles at the bottom before turn ${RULES.turns.rescue} ends.`,
-  hold: () => `Protect the heater until turn ${RULES.turns.hold} ends. The drones will go for it.`,
-  escort: () => `Get the miner to the gate at the top before turn ${RULES.turns.escort} ends. It follows the dots by itself: 1 tile a turn, or 2 with a friend beside it.`,
+  break: () => `Break the box before turn ${last10('break')} ends. More drones keep coming, so beating them does not win.`,
+  rescue: () => s?.setup?.captive ? `Cut the ${s.setup.captive} loose and bring it to the green tiles at the bottom before turn ${last10('rescue')} ends.` : `Cut every otter loose and get them all to the green tiles at the bottom before turn ${last10('rescue')} ends.`,
+  hold: () => `Protect the heater until turn ${last10('hold')} ends. The drones will go for it.`,
+  escort: () => `Get the miner to the gate at the top before turn ${last10('escort')} ends. It follows the dots by itself: 1 tile a turn, or 2 with a friend beside it.`,
+  clear: () => `Beat every drone before turn ${last10('clear')} ends. No more will come.`,
+  boss: () => `Beat the boss before turn ${last10('boss')} ends. Strikes on its front do only 1 damage.`,
 };
 // Painted pictures in art/: a head for the board, and a scene for each animal on the team screen.
 const ART = Object.fromEntries(Object.keys(NAMES).map(k => [k, `<image href="art/${k}.webp" y="-4" width="100" height="100"/>`]));
@@ -47,7 +51,7 @@ let els = {}, s, history, pick, mode, lifted, busy, log, shown, who = load(KEY +
 
 function start(goal, level, seed, team, setup) {
   s = newBattle(goal, level, seed, team, setup); $('board').dataset.goal = goal; $('units').replaceChildren(); els = {}; history = []; pick = mode = lifted = null; busy = false; current = null;
-  log = { ms: 0, wrong: 0, undos: 0, tunnel: 0, behind: 0, lift: 0, rubble: 0, flame: 0, wave: 0, knock: 0, strikes: 0 }; shown = 0;
+  coach = fight?.coach?.() || null; log = { ms: 0, wrong: 0, undos: 0, tunnel: 0, behind: 0, lift: 0, rubble: 0, flame: 0, wave: 0, knock: 0, strikes: 0 }; shown = 0;
   draw();
 }
 // Playing time counts from the first tap and stops while the page is hidden or a dialog is open.
@@ -96,9 +100,9 @@ function draw() {
   });
   for (const u of s.units) {
     const d = element(u), t = o.hit.includes(u), n = t ? (u.side === 'net' ? 0 : damage(byId(s, pick), u)) : ['you', 'home'].includes(u.side) && u.hp > 0 ? danger[u.r + ',' + u.c] : u.side === 'foe' && u.hp > 0 && burning(s, u.r, u.c) ? 1 : 0;
-    d.className = 'unit ' + (u.side === 'net' ? 'trapped' : u.side) + (u.id === pick ? ' pick' : '') + (t ? ' target' : '') + (u.hp <= 0 || u.side === 'safe' ? ' down' : '') + (u.side === 'you' ? left(u) : '');
+    d.className = 'unit ' + (u.side === 'net' ? 'trapped' : u.side) + (u.id === pick ? ' pick' : '') + (t ? ' target' : '') + (u.hp <= 0 || u.side === 'safe' ? ' down' : '') + (u.side === 'you' ? left(u) : '') + (u.kind === 'beacon' ? ' big' : '');
     d.style.transform = at(u.side === 'safe' ? u.exit : [u.r, u.c]);
-    d.querySelector('.hp').innerHTML = Array.from({ length: u.max }, (_, i) => `<s class="${i < u.hp ? 'on' : ''}"></s>`).join('');
+    d.querySelector('.hp').innerHTML = u.max > 14 ? `<s style="flex:${u.hp}" class="on"></s><s style="flex:${u.max - u.hp}"></s>` : Array.from({ length: u.max }, (_, i) => `<s class="${i < u.hp ? 'on' : ''}"></s>`).join('');
     d.querySelectorAll('.tag,.face,.mesh,.ok').forEach(x => x.remove());
     if (n) d.insertAdjacentHTML('beforeend', `<span class="tag">−${n}</span>`);
     if (going?.dig && !n && same(going.dig, u.r, u.c)) d.insertAdjacentHTML('beforeend', '<span class="tag cuts">−1</span>'); // the miner digs here this turn
@@ -107,12 +111,20 @@ function draw() {
     if (u.side === 'foe') d.insertAdjacentHTML('beforeend', `<span class="face" style="transform:rotate(${u.dir * 60}deg)"></span>`);
   }
   $('goal').textContent = GOAL[s.goal];
-  $('turn').textContent = `Turn ${s.turn} of ${RULES.turns[s.goal]}` + (modeName() ? `, ${modeName()}` : '');
+  $('turn').textContent = `Turn ${s.turn} of ${turnsOf(s)}` + (modeName() ? `, ${modeName()}` : '');
   $('end').classList.toggle('glow', !busy && s.status === 'playing' && animals(s).every(a => a.moved && a.acted));
   const u = pick && byId(s, pick);
   popup(u);
+  guide(o);
   $('undo').disabled = busy || !history.length; $('end').disabled = $('again').disabled = $('swap').disabled = busy;
   say(u);
+}
+// Tips for a first fight. The small world hands over a coach: it looks at the fight and answers with one tip, or nothing.
+let coach = null, tip = null; // { text, tiles: [[r, c]], button: an id }
+function guide(o) {
+  tip = coach && !busy && s.status === 'playing' ? coach({ s, pick, mode, lifted, log, options: o }) : null;
+  CELLS.forEach(([r, c], i) => tiles[i].classList.toggle('hint', Boolean(tip?.tiles?.some(p => same(p, r, c)))));
+  ['undo', 'end', 'skill'].forEach(i => $(i).classList.toggle('hint', tip?.button === i));
 }
 // The skill button floats beside the chosen animal, level with it. The tiles beside a hexagon sit half a tile
 // higher and lower, so the button lies on the line between them and both stay free to tap.
@@ -123,7 +135,7 @@ const SKILL = { // name, why it is grey, what to do next, icon
   tiger: ['Flame', 'There is no room for flames here.', 'Choose a direction to burn', '<path d="M54 2C60 26 88 36 86 64C84 86 68 98 50 98C30 98 14 84 16 62C18 48 28 42 30 28C40 34 42 42 42 50C54 40 58 22 54 2Z"/>'],
 };
 function popup(u) {
-  const b = $('skill'), on = u && SKILL[u.kind] && !busy && !mode && !lifted && !u.acted && s.status === 'playing';
+  const b = $('skill'), on = u && SKILL[u.kind] && !busy && !mode && !lifted && !u.acted && !s.setup?.noSkill && s.status === 'playing';
   b.hidden = !on; if (!on) { b.dataset.for = ''; return; }
   // Prefer the side with fewer animals and drones on the three tiles the button touches.
   const ready = skillTargets(s, u).length > 0, touched = { 1: [[-1, 1], [0, 1], [-1, 2]], '-1': [[0, -1], [1, -1], [1, -2]] };
@@ -139,6 +151,8 @@ function popup(u) {
 }
 function say(u, text) {
   let name = '', t = text;
+  $('say').classList.toggle('tip', !t && Boolean(tip));
+  if (!t && tip) return $('say').textContent = tip.text;
   if (!t) {
     if (busy) t = busy === 'intro' ? AIM[s.goal]() : busy === 'you' ? '' : 'The drones are acting.';
     else if (!u) t = animals(s).every(a => a.moved && a.acted) ? 'Everyone has finished. End the turn.' : shown && s.turn > 1 ? 'Green rings still have a move and an action. Yellow rings have one left.' : AIM[s.goal]();
@@ -147,7 +161,7 @@ function say(u, text) {
       if (lifted) t = `Choose where to drop the ${NAMES[byId(s, lifted).kind].toLowerCase()}.`;
       else if (mode === 'skill') t = `${SKILL[u.kind][2]}, or tap the ${NAMES[u.kind].toLowerCase()} to go back.`;
       else if (u.acted && u.moved) t = 'Done for this turn.';
-      else t = [!u.moved ? 'Tap a blue tile to move.' : 'Moved.', u.acted ? u.kind !== 'otter' && 'Action used.' : strikes(s, u).some(x => x.side === 'net') ? 'Tap the trapped otter to cut its net.' : strikes(s, u).some(x => x.side !== 'rock') ? 'Tap a red target to attack.' : strikes(s, u).length ? 'Tap a fallen rock to break it.' : useful(u) ? 'Its skill is ready.' : 'Get next to an enemy to attack.'].filter(Boolean).join(' ');
+      else t = [!u.moved ? 'Tap a blue tile to move.' : 'Moved.', u.acted ? u.kind !== 'otter' && 'Action used.' : strikes(s, u).some(x => x.side === 'net') ? 'Tap the net to cut it.' : strikes(s, u).some(x => x.side !== 'rock') ? 'Tap a red target to attack.' : strikes(s, u).length ? 'Tap a fallen rock to break it.' : useful(u) ? 'Its skill is ready.' : 'Get next to an enemy to attack.'].filter(Boolean).join(' ');
     }
   }
   $('say').textContent = '';
@@ -193,6 +207,7 @@ const BITE = '<svg viewBox="0 0 100 100"><path d="M6 10L20 40L32 14L44 44L56 14L
 const ROCK = '<svg viewBox="0 0 100 100"><path d="M14 42L40 12L72 16L92 48L82 86L24 90L6 68Z" fill="#8a7a68" stroke="#0b1a20" stroke-width="5"/><path d="M72 16L92 48L82 86L58 88L66 50Z" fill="#6b5d4e"/></svg>';
 const FLAME = '<svg viewBox="0 0 100 100"><path d="M54 2C60 26 88 36 86 64C84 86 68 98 50 98C30 98 14 84 16 62C18 48 28 42 30 28C40 34 42 42 42 50C54 40 58 22 54 2Z" fill="#ff8a1f" stroke="#0b1a20" stroke-width="4"/><path d="M52 44C56 58 68 62 66 76C64 88 58 92 50 92C40 92 34 86 35 76C36 66 46 60 52 44Z" fill="#ffe27a"/></svg>';
 const WATER = '<svg viewBox="0 0 100 100"><path d="M4 52Q16 8 50 10Q84 12 84 42Q66 28 56 46Q50 64 96 66V94H4Z" fill="#38a9d6" stroke="#0b1a20" stroke-width="4" stroke-linejoin="round"/><path d="M14 60Q26 24 54 24" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>';
+const STINK = '<svg viewBox="0 0 100 100"><path d="M22 74a18 18 0 1 1 8-34a22 22 0 0 1 42-2a18 18 0 1 1 8 36Z" fill="#b9d65a" fill-opacity=".85" stroke="#0b1a20" stroke-width="3"/><path d="M34 60Q40 50 48 58T62 56" fill="none" stroke="#5f7a24" stroke-width="5" stroke-linecap="round"/></svg>';
 const later = (ms, f) => wait2(ms).then(f);
 const wait2 = ms => new Promise(r => setTimeout(r, calm.matches ? 0 : ms));
 
@@ -236,7 +251,7 @@ async function play(out) {
     const large = RULES[u.kind].size === 3, big = large ? 1.2 : 1;
     el.classList.add('top');
     const lunge = run(el, [{ transform: at(here) }, { transform: at(back, `scale(${big})`), offset: .25 }, { transform: at(hit, `scale(${big})`), offset: .45 }, { transform: at(hit, `scale(${big})`), offset: .6 }, { transform: at(here) }]);
-    const land = later(TIME * .43, () => Promise.all([impact(out), pop('', p, .5, large ? 1.35 : 1, { duration: 280 }, u.kind === 'gorilla' ? STAR('#ffcf33') : ['ferret', 'beaver'].includes(u.kind) ? BITE : CLAWS)]));
+    const land = later(TIME * .43, () => Promise.all([impact(out), ...(out.some(x => x.type === 'turn') ? [pop('', p, .6, 1.5, { duration: 420 }, STINK)] : []), pop('', p, .5, large ? 1.35 : 1, { duration: 280 }, u.kind === 'gorilla' ? STAR('#ffcf33') : ['ferret', 'beaver'].includes(u.kind) ? BITE : CLAWS)]));
     await Promise.all([lunge, land]); el.classList.remove('top');
   } else if (e.type === 'lift') {
     const t = byId(s, e.target), te = element(t), over = p => [p[0] - .32, p[1]], mid = [(e.from[0] + e.to[0]) / 2 - .7, (e.from[1] + e.to[1]) / 2];
@@ -289,10 +304,17 @@ async function playKnock(e, out) { // the armadillo leaps and the drone flies ba
 async function playShot(e, out, el) {
   const end = e.tiles.at(-1), from = e.from;
   el.classList.add('top');
-  if (e.kind === 'burst') {
+  if (e.blast) {
     await Promise.all([
       run(el, [{ transform: at(from) }, { transform: at(from, 'scale(.7)'), offset: .3 }, { transform: at(from, 'scale(1.35)'), offset: .5 }, { transform: at(from) }]),
       later(TIME * .35, () => Promise.all([impact(out), puff('ring', from, [{ transform: at(from, 'scale(.3)'), opacity: 1 }, { transform: at(from, 'scale(3)'), opacity: .9, offset: .6 }, { transform: at(from, 'scale(3.2)'), opacity: 0 }], { duration: TIME * .65, easing: 'ease-out' }), ...e.tiles.map((p, i) => pop('', p, .2, .85, { duration: TIME * .55, delay: i * 10 }, STAR(i % 2 ? '#ff8a1f' : '#e5432d')))])),
+    ]);
+  } else if (e.kind === 'beacon') {
+    const dir = byId(s, e.id).dir, bar = (k, d) => at([from[0] + DIRS[d][0] * (.5 + k / 2), from[1] + DIRS[d][1] * (.5 + k / 2)], `rotate(${d * 60}deg) scale(1,${k})`);
+    await Promise.all([
+      run(el, [{ transform: at(from) }, { transform: at(from, 'scale(1.2)'), offset: .35 }, { transform: at(from) }]),
+      ...e.lines.map((l, i) => { const d = (dir + [0, 5, 1][i]) % 6, n = l.length; return n ? puff('beam', from, [{ transform: bar(.05, d), opacity: 0 }, { transform: bar(.05, d), opacity: 1, offset: .25 }, { transform: bar(n - .4, d), opacity: 1, offset: .5 }, { transform: bar(n - .4, d), opacity: 1, offset: .8 }, { transform: bar(n - .4, d), opacity: 0 }], { easing: 'linear' }, '<i></i>') : null; }),
+      later(TIME * .5, () => impact(out)),
     ]);
   } else if (!end) await run(el, [{ transform: at(from) }, { transform: at(from, 'scale(1.2)') }, { transform: at(from) }]);
   else if (e.kind === 'beam') {
@@ -336,7 +358,8 @@ function tap(r, c) {
   if (u && o.hit.includes(u)) return doAct({ type: 'strike', id: pick, target: u.id });
   if (u?.side === 'you') { pick = pick === u.id ? null : u.id; return draw(); }
   if (o.move[r + ',' + c]) return doAct({ type: 'move', id: pick, r, c });
-  if (u) return say(null, `${NAMES[u.kind]}: ${u.hp} health. ` + ({ box: 'Break it to win.', heater: 'Keep it working.', mole: helped(s) ? 'With a friend beside it, it walks 2 tiles after the drones have acted.' : 'It walks 1 tile after the drones have acted, or 2 with a friend beside it.', rock: 'The miner digs away 1 a turn. Your animals can break it faster.', otter: u.side === 'net' ? `Its net needs ${u.net} cut${u.net > 1 ? 's' : ''} from animals next to it.` : 'Get it to the green tiles.', beam: 'Shoots in a line and hits the first thing in the way.', burst: 'Hits all 6 tiles around it.', ram: 'Charges in a line and pushes what it hits.' })[u.kind]);
+  if (u?.side === 'net') return say(null, `${NAMES[u.kind]}: its net needs ${u.net} cut${u.net > 1 ? 's' : ''} from animals next to it.`);
+  if (u) return say(null, `${NAMES[u.kind]}: ${u.hp} health. ` + ({ beacon: 'Strikes on its front do 1. On odd turns it fires 3 beams, and on even turns it hits all 6 tiles around it.', box: 'Break it to win.', heater: 'Keep it working.', mole: helped(s) ? 'With a friend beside it, it walks 2 tiles after the drones have acted.' : 'It walks 1 tile after the drones have acted, or 2 with a friend beside it.', rock: 'The miner digs away 1 a turn. Your animals can break it faster.', otter: 'Get it to the green tiles.', beam: 'Shoots in a line and hits the first thing in the way.', burst: 'Hits all 6 tiles around it.', ram: 'Charges in a line and pushes what it hits.' })[u.kind]);
   if (s.pad && same(s.pad, r, c) && !pick) return say(null, 'A drone lands here after this turn. Stand on it to stop it, for 1 damage, or cover it with rubble.');
   if (pick) { log.wrong++; draw(); }
 }
@@ -393,7 +416,7 @@ function finish() {
   record(s.status);
   const won = s.status === 'won';
   $('endT').textContent = won ? 'You won' : 'You lost';
-  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: 'Every otter is safe.', hold: 'The heater is still running.', escort: 'The miner is through the gate.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': 'An otter had to retreat.', 'lost-miner': 'The miner had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}.`;
+  $('endP').textContent = ({ won: { break: 'The signal box is broken.', rescue: s.setup?.captive ? `The ${s.setup.captive} is free.` : 'Every otter is safe.', clear: 'Every drone is beaten.', boss: 'The boss drone powers down.', hold: 'The heater is still running.', escort: 'The miner is through the gate.' }[s.goal], 'lost-team': 'All your animals had to retreat.', 'lost-time': 'You ran out of turns.', 'lost-heater': 'The heater was destroyed.', 'lost-otter': s.setup?.captive ? `The ${s.setup.captive} had to retreat.` : 'An otter had to retreat.', 'lost-miner': 'The miner had to retreat.' })[s.status] + ` ${s.turn} turn${s.turn === 1 ? '' : 's'}, ${clock(current.seconds)}.`;
   if (WORLD) {
     $('goOn').hidden = !won; $('trio').hidden = won; $('swapEnd').hidden = !canSwap();
     if (!won) { $('endP').textContent += ' Try again gives you the same board at the same difficulty.'; fight.lost?.(); }
@@ -474,7 +497,7 @@ for (const k of TEAM) {
   });
   $('cards').append(b);
   const li = document.createElement('li'), name = document.createElement('b');
-  name.textContent = NAMES[k] + ': '; li.append(name, ABOUT[k]); document.querySelector(`[data-animals="${TEAM.indexOf(k) < 3 ? 0 : 3}"]`).append(li);
+  name.textContent = NAMES[k] + ': '; li.append(name, ABOUT[k]); if (!WORLD || !['beaver', 'tiger'].includes(k)) document.querySelector(`[data-animals="${n < 2 ? 0 : 1}"]`).append(li);
 }
 function drawTeam() {
   const used = cost(team);
@@ -536,6 +559,8 @@ async function intro() {
     rescue: pic('otter', 'hero') + '<div class="pic"><span class="mesh"></span></div>',
     hold: '<div class="pic shield"></div>' + pic('heater', 'hero') + pic('beam', 'd1') + pic('burst', 'd2') + pic('ram', 'd3'),
     escort: `<div class="pic gateway">${GATE}</div>` + pic('mole', 'hero') + pic('rock', 'fall'),
+    clear: drones(s).slice(0, 3).map((d, i) => pic(d.kind, 'e' + i)).join('') + `<div class="pic star">${STAR('#ffcf33')}</div>`,
+    boss: '<div class="pic shield"></div>' + pic('beacon', 'hero'),
   }[s.goal]}</div><strong></strong>`;
   box.querySelector('strong').textContent = GOAL[s.goal];
   box.hidden = false;
@@ -549,6 +574,12 @@ async function intro() {
     } else if (s.goal === 'rescue') {
       go('.hero', [{ transform: 'scale(.4)' }, { transform: 'scale(.9)', offset: .2 }, { transform: 'scale(.9) rotate(-6deg)', offset: .32 }, { transform: 'scale(.9) rotate(6deg)', offset: .42 }, { transform: 'scale(1.1) translateY(-22%)', offset: .6 }, { transform: 'scale(1)', offset: .75 }, { transform: 'scale(1)' }]);
       go('.mesh', [{ transform: 'scale(.4)', opacity: 1 }, { transform: 'scale(1)', offset: .2 }, { transform: 'scale(.94)', opacity: 1, offset: .44 }, { transform: 'scale(1.9) rotate(12deg)', opacity: 0, offset: .66 }, { transform: 'scale(1.9)', opacity: 0 }]);
+    } else if (s.goal === 'clear') {
+      [0, 1, 2].forEach(i => { const x = box.querySelector('.e1') ? [-62, 62, 0][i] : 0, y = [0, 0, -58][i]; go('.e' + i, [{ transform: `translate(${x * 3}%,-160%) scale(.4)` }, { transform: `translate(${x}%,${y}%) scale(.8)`, offset: .25 }, { transform: `translate(${x}%,${y + 5}%) scale(.8) rotate(-6deg)`, offset: .4 }, { transform: `translate(${x}%,${y}%) scale(.8)`, opacity: 1, offset: .55 }, { transform: `translate(${x * 2.4}%,${y + 40}%) scale(.5) rotate(70deg)`, opacity: 0, offset: .78 }, { transform: 'scale(.5)', opacity: 0 }]); });
+      go('.star', [{ transform: 'scale(0)', opacity: 1 }, { transform: 'scale(0)', offset: .5 }, { transform: 'scale(1.6)', opacity: 1, offset: .64 }, { transform: 'scale(1.8)', opacity: 0, offset: .84 }, { transform: 'scale(1.8)', opacity: 0 }]);
+    } else if (s.goal === 'boss') {
+      go('.hero', [{ transform: 'translateY(-160%) scale(.8)' }, { transform: 'scale(1.25)', offset: .24, easing: 'ease-in' }, { transform: 'scale(1.3,1.1)', offset: .32 }, { transform: 'scale(1.2)', offset: .42 }, { transform: 'scale(1.2) rotate(-5deg)', offset: .56 }, { transform: 'scale(1.2) rotate(5deg)', offset: .68 }, { transform: 'scale(1.25)' }]);
+      go('.shield', [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(.4)', opacity: 0, offset: .24 }, { transform: 'scale(2.6)', opacity: .9, offset: .5 }, { transform: 'scale(3)', opacity: 0, offset: .7 }, { transform: 'scale(3)', opacity: 0 }]);
     } else if (s.goal === 'escort') {
       go('.gateway', [{ transform: 'translate(70%,-24%) scale(.2)' }, { transform: 'translate(70%,-24%) scale(1)', offset: .2 }, { transform: 'translate(70%,-24%) scale(1)' }]);
       go('.hero', [{ transform: 'translate(-85%,18%) scale(.4)' }, { transform: 'translate(-85%,18%) scale(.85)', offset: .2 }, { transform: 'translate(-55%,10%) scale(.85) rotate(-8deg)', offset: .36 }, { transform: 'translate(-55%,10%) scale(.85) rotate(8deg)', offset: .5 }, { transform: 'translate(10%,0) scale(.85) rotate(-6deg)', offset: .68 }, { transform: 'translate(62%,-14%) scale(.8)', offset: .84 }, { transform: 'translate(62%,-14%) scale(.8)' }]);
@@ -607,10 +638,10 @@ function begin() {
   team = TEAM.filter(k => fight.have.includes(k) && Array.isArray(saved) && saved.includes(k));
   if (cost(fight.have) <= RULES.points) team = TEAM.filter(k => fight.have.includes(k));
   else if (!team.length || cost(team) > RULES.points) team = fight.have.reduce((t, k) => cost([...t, k]) <= RULES.points ? [...t, k] : t, []);
-  start(...plan, team, fight.setup);
+  start(...plan, team, fight.setup); $('swap').hidden = !canSwap();
   if (cost(fight.have) <= RULES.points) intro(); else askTeam();
 }
-function leave() { const done = fight.done, r = { status: s.status === 'playing' ? 'left' : s.status, alive: animals(s).filter(a => a.kind !== 'otter').length, team: s.team.length, turns: s.turn }; $('dEnd').close(); leaving = false; s.status = 'over'; fight = null; done(r); }
+function leave() { const done = fight.done, r = { status: s.status === 'playing' ? 'left' : s.status, alive: animals(s).filter(a => !captive(a)).length, team: s.team.length, turns: s.turn }; $('dEnd').close(); leaving = false; s.status = 'over'; fight = null; done(r); }
 if (WORLD) {
   // After a win there is one button. After a loss there are three: change team, try again, back to the map.
   const next = $('next'), trio = document.createElement('div'); trio.className = 'trio'; trio.id = 'trio';
@@ -619,20 +650,20 @@ if (WORLD) {
   button('swapEnd', 'team', 'Change team', () => { swapping = true; $('dEnd').close(); });
   button('next', 'again', 'Try again', () => $('dEnd').close());
   button('backToMap', 'leave', 'Back to the map', () => { leaving = true; $('dEnd').close(); });
-  next.after(trio); setIcon($('recs'), 'leave', 'Leave'); $('picks').remove(); $('escort').remove(); $('qMore').parentElement.hidden = true; $('tWho').hidden = $('climb').hidden = true;
+  next.after(trio); setIcon($('recs'), 'leave', 'Leave'); $('picks').remove(); $('escort').remove(); $('teamRule').remove(); $('qMore').parentElement.hidden = true; $('tWho').hidden = $('climb').hidden = true;
   window.Battle = {
     NAMES, clock, load, store, fights: () => all().filter(x => x.player === who),
     get who() { return who; }, setPlayer, rules: () => openPages('dHelp', 'Close'),
     begin: o => new Promise(done => {
       fight = { ...o, done };
-      if (all().length || load(KEY + 'rules-read', 0)) return begin();
+      if (o.coach || all().length || load(KEY + 'rules-read', 0)) return begin(); // a fight with tips needs no rules first
       store(KEY + 'rules-read', 1);
       openPages('dHelp', 'Fight'); $('dHelp').addEventListener('close', begin, { once: true });
     }),
   };
 }
 
-$('key').innerHTML = [['team', 'Change team: the same board again with other animals'], ['undo', 'Undo your last move or action'], ['again', 'Restart the fight'], WORLD ? ['leave', 'Leave and go back to the map'] : ['records', 'Fight records'], ['help', 'These rules']].map(([k, t]) => `<li>${icon(k)}${t}</li>`).join('');
+$('key').innerHTML = [...(WORLD ? [] : [['team', 'Change team: the same board again with other animals']]), ['undo', 'Undo your last move or action'], ['again', 'Restart the fight'], WORLD ? ['leave', 'Leave and go back to the map'] : ['records', 'Fight records'], ['help', 'These rules']].map(([k, t]) => `<li>${icon(k)}${t}</li>`).join('');
 const hot = WORLD ? null : window.claude?.hot;
 hot?.snapshot?.(() => busy || teamDue || $('dTeam').open || s.status !== 'playing' ? {} : { s, log, shown, mode: mode0 });
 const boot = d => {
