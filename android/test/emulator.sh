@@ -16,8 +16,9 @@ shot() { $A exec-out screencap -p > $S/$1.png; }
 $A logcat -c; $A shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"
 wait_for "Start a new walk"; shot 1-start; tap "Start a new walk"; wait_for "The stove ran all night"; shot 2-talk; tap Next; sleep 3; tap Next; sleep 4; shot 3-walk
 front && say "in front after the start" || fail "not in front"
-$A shell input keyevent BACK; sleep 3; front && fail "back does not leave the walk" || say "back leaves the walk"
-$A shell am start -n $P/.MainActivity > /dev/null; sleep 3; front && say "comes back" || fail "does not come back"
+# The page decides what back does, and it can take a few seconds to answer without a graphics card.
+$A shell input keyevent BACK; for i in $(seq 15); do sleep 2; front || break; done; front && fail "back does not leave the walk" || say "back leaves the walk after $((i*2)) s"
+$A shell am start -n $P/.MainActivity > /dev/null; for i in $(seq 15); do sleep 2; front && break; done; front && say "comes back" || fail "does not come back"
 $A shell input keyevent HOME; sleep 8; $A shell am force-stop $P; $A shell am start -W -n $P/.MainActivity > /dev/null; wait_for "Go on where you were"; shot 4-again
 $A shell settings put system accelerometer_rotation 0; $A shell settings put system user_rotation 1; sleep 5; wait_for "Go on where you were"; shot 5-wide; tap "Go on where you were"; sleep 4; shot 6-walk-again; front || fail "stopped after going on"
 $A logcat -d | grep -E "FATAL EXCEPTION|chromium: .*(Uncaught|ERROR:CONSOLE)|AndroidRuntime: .*$P" | head -5 > /tmp/bad.txt; [ -s /tmp/bad.txt ] && fail "$(tr '\n' ' ' < /tmp/bad.txt)" || say "no crash and no page errors"
