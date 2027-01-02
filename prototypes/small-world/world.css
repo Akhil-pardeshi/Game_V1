@@ -11,6 +11,8 @@ body{overflow:hidden}
 #friends button:disabled{opacity:1}#friends .unmet img{filter:brightness(0) invert(1);opacity:.2}
 #bag{position:absolute;left:0;top:50px;white-space:nowrap;display:flex;gap:6px;align-items:center;min-height:42px;padding:4px 10px;border-radius:22px;font:700 19px/1 "Barlow Condensed",sans-serif}
 #bag img{height:26px;display:block}
+#nav{margin-left:auto;flex:none;pointer-events:auto;width:48px;height:44px;padding:0;box-shadow:0 0 0 3px var(--line);background:var(--deep);display:grid;place-items:center}#nav img{width:36px;height:36px;display:block}#nav:not([hidden])+#menu{margin-left:0}
+#dNav .body{display:grid;grid-template-columns:minmax(104px,38%) 1fr;gap:12px;align-items:start}#nMap{width:100%;border-radius:10px;border:3px solid var(--line);position:sticky;top:0}#nText p{margin:0 0 9px;font-size:15px}#nText b{font-size:17px;color:var(--you)}
 #menu{margin-left:auto;flex:none;pointer-events:auto;width:48px;height:44px;padding:0;box-shadow:0 0 0 3px var(--line);background:var(--deep)}
 #menu i{display:block;width:20px;height:3px;margin:4px auto;background:var(--ink);border-radius:2px}
 #talk{position:fixed;left:8px;right:8px;bottom:8px;margin:auto;max-width:560px;padding:12px;z-index:3;display:grid;grid-template-columns:76px 1fr;gap:4px 12px;align-items:start;cursor:pointer}
@@ -29,7 +31,7 @@ body{overflow:hidden}
 #pick button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px}
 #pick button[aria-pressed=true]{background:#1f6f80;box-shadow:inset 0 0 0 3px var(--you)}
 #pick img{width:min(96px,100%);height:auto;border-radius:10px}
-#why{min-height:44px}
+#why{min-height:88px}#why span,#why b{display:block}#why b{font-size:18px;line-height:1.2;margin-top:4px;color:var(--you)}
 #who>button,#over .main{width:100%;margin-top:8px}#start .main,#over .main{font-size:21px}
 #over svg{width:100%;height:auto;display:block;margin:0 0 12px;border-radius:12px;background:#123a42}
 #over fieldset{margin:0 0 10px}

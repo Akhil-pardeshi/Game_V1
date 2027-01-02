@@ -1,42 +1,56 @@
 // The small world: walking, meeting animals, and starting fights. The battle itself lives in game.js.
 (() => {
 'use strict'; // keeps names such as arrive() apart from the engine's
-const $ = id => document.getElementById(id), B = window.Battle, { load, store } = B, NAME = { ...B.NAMES, elder: 'Old Otter', pup: 'Otter pup' };
+const $ = id => document.getElementById(id), B = window.Battle, { load, store } = B, NAME = { ...B.NAMES, elder: 'Old Otter', pup: 'Otter pup', miller: 'Miller', scout: 'Camp keeper' };
 const canvas = $('world'), g = canvas.getContext('2d'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const G80 = 80, SPEED = 4.6, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wait = ms => new Promise(r => setTimeout(r, ms));
 const key = (r, c) => r + ',' + c, hash = (r, c) => { const x = Math.sin(r * 127.1 + c * 311.7) * 43758.5; return x - Math.floor(x); };
 
 // ---- pictures -------------------------------------------------------------------------------------------------
 // Size in tiles and where the foot is above the bottom edge. Each has a frosty (0) and a green (1) picture.
-const THING = { oak: [2.4, 2.9, .1], pine: [2, 3.2, .09], bush: [1.4, 1.2, .16], rock: [1.2, 1.1, .14], wall: [1.06, 1.7, .06], pillar: [1.3, 2.6, .07], panel: [2, 1.6, .14], stove: [1.3, 1.7, .08], burrow: [2.3, 1.7, .1], dish: [4.6, 4, .07], bridge: [1.3, 2.3, 0], stump: [1.3, 2.3, 0], log: [1.1, 1, .16], post: [.5, 1.6, .06], relic: [1, 1, .1] };
-const SIZE = { ferret: 1.6, armadillo: 1.6, eagle: 1.9, beaver: 1.65, gorilla: 2, tiger: 1.95, otter: 1.5, elder: 1.6, pup: 1.1 };
+const THING = { oak: [2.4, 2.9, .1], pine: [2, 3.2, .09], bush: [1.4, 1.2, .16], rock: [1.2, 1.1, .14], wall: [1.06, 1.7, .06], pillar: [1.3, 2.6, .07], panel: [2, 1.6, .14], stove: [1.3, 1.7, .08], dish: [4.6, 4, .07], bridge: [1.3, 2.3, 0], stump: [1.3, 2.3, 0], post: [.5, 1.6, .06] };
+const SIZE = { ferret: 1.6, armadillo: 1.6, skunk: 1.65, eagle: 1.9, gorilla: 2, otter: 1.5, elder: 1.6, miller: 1.5, scout: 1.5, pup: 1.1 };
+const OTTERS = ['elder', 'miller', 'scout', 'pup'];
 const pics = {}, waitFor = [];
 const pic = src => { const i = new Image(); waitFor.push(new Promise(done => { i.onload = i.onerror = done; })); i.src = src; return i; };
 for (const k in THING) pics[k] = [pic(`land/${k}0.webp`), pic(`land/${k}1.webp`)];
-for (const k of [...TEAM, 'otter']) pics[k + '-walk'] = pic(`land/${k}-walk.webp`);
-for (const k of ['beam', 'burst', 'ram', 'box', 'heater']) pics[k + '-art'] = pic(`art/${k}.webp`);
+for (const k of ['ferret', 'armadillo', 'skunk', 'eagle', 'gorilla', 'otter']) pics[k + '-walk'] = pic(`land/${k}-walk.webp`);
+for (const k of ['beam', 'burst', 'ram', 'box', 'heater', 'beacon']) pics[k + '-art'] = pic(`art/${k}.webp`);
 const land = [pic('land/ground0.webp'), pic('land/ground1.webp')];
 
 // ---- what happens in the Dim Flats -----------------------------------------------------------------------------
+// The starter costs 1 point, and its skill works by itself. The eagle (2) and the gorilla (3) join on the way.
 const WHY = {
-  ferret: 'The ferret is deaf, so the voice in the old signals cannot control it.',
-  eagle: 'The eagle can no longer find warm air to soar on.',
-  gorilla: 'The gorilla’s family gave their own heat away to others.',
+  ferret: ['It is deaf, so the voice in the old signals cannot control it.', 'Runs the farthest, uses tunnels and hits hardest from behind.'],
+  armadillo: ['Its burrow froze solid, with a whole winter’s food inside.', 'Its shell softens every hit, and it knocks back drones that touch it.'],
+  skunk: ['Its own clan drove it out into the cold.', 'Every drone it strikes turns to face the other way.'],
 };
-const FRIENDS = { ferret: ['gorilla', 'eagle'], eagle: ['gorilla', 'ferret'], gorilla: ['eagle', 'ferret'] };
-const HELLO = {
-  gorilla: 'My family gave their heat away. I want to find more of it. I will walk with you.',
-  eagle: 'There is no warm air left to soar on. I would rather walk with you than wait here.',
-  ferret: 'I cannot hear you, but I can read a face. You could use some help.',
+const party = () => [G.leader, 'eagle', 'gorilla'];
+// What is said before each fight. The goals and numbers are in fights.js.
+const ASK = {
+  ram: [null, 'A stray Ram drone stands in the path. There is no way around it.'],
+  stove: ['eagle', 'You there! The drones want my stove. Help me keep it burning until they give up!'],
+  pup: ['pup', 'Help! It threw a net on me and it will not go away!'],
+  mast: [null, 'A purple signal box holds the bridge up. It hums, and it calls more drones as long as it works.'],
+  net: ['gorilla', 'Stay back, it is a trap! Or be quick, and cut me loose.'],
+  mill: ['miller', 'This stove warms the gate too. Without it, the gate stays frozen shut. Help me hold them off!'],
+  box: [null, 'The big purple signal box locks the gate. Wires run from it to both posts.'],
+  boss: ['beacon', 'STOP. THIS LAND IS CLOSED. NOBODY GOES NORTH.'],
+  lost: ['pup', 'Two of us are stuck here! Please, before we freeze!'],
+  camp: ['scout', 'This camp has warmed travelers for years. Tonight the drones want it dark. Will you hold it with me?'],
+  patrol: [null, 'A drone patrol circles this meadow. No signal box calls new ones, so it can be beaten for good.'],
+  tower: [null, 'A signal box hums in the ruined tower and calls drones to the whole valley.'],
+  last: ['pup', 'I climbed up here to see the light, and they caught me! Please!'],
 };
-// Each fight: the goal and what is said. The numbers come from the difficulty chosen before the walk (MODES in the battle's engine.js).
-const FIGHTS = {
-  net: { goal: 'rescue', ask: ['pup', 'Help! It threw a net on me and it will not go away!'] },
-  box: { goal: 'break', ask: [null, 'The purple signal box keeps the gate locked. Two drones watch over it.'] },
-  tiger: { goal: 'hold', ask: ['tiger', 'The drones come for my stove every night. Stand with me and keep it burning.'] },
-  patrol: { goal: 'rescue', ask: ['pup', 'Two of us are stuck here! Please, before we freeze!'] },
-  dish: { goal: 'hold', ask: [null, 'A broken relic hums under the dish. If you touch it, the heater beside it will start, and the drones will hear.'] },
+// Each optional fight gives a part. Beacon, the navigator, gets one more use for every part.
+const PART = {
+  lost: ['Lens', 'marks the fights you have not won on the map'],
+  camp: ['Clock', 'shows your time and your fights'],
+  patrol: ['Memory card', 'has notes on every drone'],
+  tower: ['Antenna', 'tells you where to go next'],
+  last: ['Speaker', 'has notes on your animals'],
 };
+const parts = () => EXTRA.filter(k => G.done[k]);
 
 const LEVEL = {
   easy: ['Easy', 'Few drones, and time to learn the rules.'],
@@ -45,14 +59,14 @@ const LEVEL = {
   expert: ['Expert', 'The most drones. They are faster and tougher too.'],
 };
 let G = null; // the saved game
-const fresh = (leader, mode = 'normal') => ({ v: 1, mode, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: B.who, leader, friends: [leader], logs: [], coal: false, met: {}, done: {}, warm: ['home'], pos: [...SPOT.start], seconds: 0, steps: 0, hints: 0, events: [], at: new Date().toISOString() });
+const fresh = (leader, mode = 'normal') => ({ v: 2, mode, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: B.who, leader, friends: [leader], met: {}, done: {}, warm: ['home'], pos: [...SPOT.start], seconds: 0, steps: 0, hints: 0, events: [], at: new Date().toISOString() });
 const saveKey = () => 'dim-save-' + B.who;
 const save = () => { if (!G) return; store(saveKey(), G); share(); };
 const event = what => { G.events.push(`${what} ${Math.round(G.seconds)}`); save(); };
 let sending = 0;
 function share() { // one record for each run, so Claude can see where people got stuck
   if (!B.db || !G) return; clearTimeout(sending);
-  sending = setTimeout(() => { const { pos, v, ...run } = G; B.db.doc('runs/' + G.id).set({ ...run, updated: new Date().toISOString(), done: Object.keys(G.done).join(' '), met: Object.keys(G.met).join(' '), warm: G.warm.join(' '), logs: G.logs.length, friends: G.friends.join(' ') }).catch(() => {}); }, 800);
+  sending = setTimeout(() => { const { pos, v, ...run } = G; B.db.doc('runs/' + G.id).set({ ...run, updated: new Date().toISOString(), done: Object.keys(G.done).join(' '), met: Object.keys(G.met).join(' '), warm: G.warm.join(' '), land: 2, friends: G.friends.join(' ') }).catch(() => {}); }, 800);
 }
 
 // ---- the map ---------------------------------------------------------------------------------------------------
@@ -81,43 +95,36 @@ function scenery() {
 let things = [];
 const at = (p, o) => ({ r: p[0], c: p[1], x: p[1] + .5, y: p[0] + .85, solid: true, ...o });
 function place() {
-  const d = G.done, has = k => G.friends.includes(k), [f1, f2] = FRIENDS[G.leader];
-  const guard = (id, kind, r, c) => { if (!d[id]) things.push(at([r, c], { k: kind, drone: true, use: () => fight(id) })); };
-  things = [
-    at(SPOT.elder, { k: 'elder', use: elder }),
-    at([34, 9], { use: heater, hidden: true }), at([34, 10], { use: heater, hidden: true }),
-  ];
-  const pups = [d.net && SPOT.pups[0], d.patrol && SPOT.pups[1], d.patrol && [35, 9]];
-  pups.forEach((p, i) => p && things.push(at(p, { k: 'pup', use: () => talk([['pup', ['I am never leaving home again. Well, maybe tomorrow.', 'It is still cold, but I am warmer than I was.', 'Is there really a light past the river?'][i]]]) })));
-  if (!has(f1)) things.push(at(SPOT.friend1, { k: f1, news: true, use: () => join(f1, HELLO[f1]) }));
-  if (!d.net) {
-    things.push(at(SPOT.net, { k: 'pup', net: true, news: true, use: () => fight('net') }));
-    things.push(at([25, 9], { hidden: true, use: () => fight('net') }), at([25, 11], { hidden: true, use: () => fight('net') }));
-    guard('net', 'beam', 24, 9); guard('net', 'burst', 24, 11);
-  } else if (!has(f2)) things.push(at(SPOT.friend2, { k: f2, news: true, use: () => join(f2, 'I saw what you did for that pup. ' + HELLO[f2]) }));
-  SPOT.logs.forEach((p, i) => { if (!G.logs.includes(i)) things.push(at(p, { k: 'log', solid: false, take: () => takeLog(i) })); });
-  if (!d.bridge) { things.push(at(SPOT.beaver, { k: 'beaver', news: true, use: beaver })); things.push(at([18, 10], { hidden: true, use: () => G.met.beaver && G.logs.length < 3 ? talk([[null, 'The middle of the bridge is gone.']]) : beaver() })); }
-  if (!d.burrow) things.push(at(SPOT.burrow, { k: 'armadillo', news: true, use: armadillo }));
-  things.push(at([8, 9.55], { k: 'post', y: 8.98, solid: false }), at([8, 10.45], { k: 'post', y: 8.98, solid: false }));
-  if (!d.box) {
-    things.push(at([8, 10], { hidden: true, use: () => talk([[null, 'The gate is locked. A wire runs from it to the purple box.']]) }), at(SPOT.box, { k: 'box', news: true, use: () => fight('box') }));
-    guard('box', 'ram', 9, 8); guard('box', 'burst', 9, 12);
+  const d = G.done, say = (...l) => () => talk(l), hide = (p, use) => things.push(at(p, { hidden: true, use }));
+  things = [at(SPOT.elder, { k: 'elder', use: elder }), at([46, 9], { use: heater, hidden: true }), at([46, 10], { use: heater, hidden: true })];
+  const home = [d.pup && SPOT.pups[0], d.lost && SPOT.pups[1], d.lost && SPOT.pups[2], d.last && SPOT.pups[3]], words = ['I am never leaving home again. Well, maybe tomorrow.', 'It is still cold, but I am warmer than I was.', 'Is there really a light past the river?', 'I saw it! The light in the north. It was as big as a mountain.'];
+  home.forEach((p, i) => p && things.push(at(p, { k: 'pup', use: say(['pup', words[i]]) })));
+  // One marker for each fight that is not won, and the drones around it.
+  const mark = { ram: { k: 'ram', drone: true }, stove: { k: 'eagle' }, pup: { k: 'pup', net: true }, mast: { k: 'box' }, net: { k: 'gorilla', net: true }, mill: { k: 'miller' }, box: { k: 'box' }, boss: { k: 'beacon', boss: true }, lost: { k: 'pup', net: true }, camp: { k: 'scout' }, patrol: { k: 'ram', drone: true }, tower: { k: 'box' }, last: { k: 'pup', net: true } };
+  for (const id in mark) if (!d[id]) {
+    const spots = Array.isArray(SPOT[id][0]) ? SPOT[id] : [SPOT[id]], use = () => fight(id);
+    spots.forEach((p, i) => things.push(at(p, { ...mark[id], id, news: !i, use })));
+    for (const [k, r, c] of GUARDS[id] || []) if (!spots.some(p => p[0] === r && p[1] === c)) things.push(at([r, c], { k, id, drone: true, use }));
   }
-  if (!d.tiger) things.push(at(SPOT.tiger, { k: 'tiger', news: true, use: () => fight('tiger') }));
-  if (!d.patrol) {
-    things.push(at(SPOT.patrol, { k: 'pup', net: true, news: true, use: () => fight('patrol') }), at([13, 18], { k: 'pup', net: true, use: () => fight('patrol') }));
-    guard('patrol', 'ram', 11, 18);
-  }
-  things.push(at(SPOT.relic, { k: 'relic', y: 4.7, news: !d.dish, use: () => d.dish ? ending() : fight('dish') }));
-  things.push(at([4, 9], { hidden: true, use: () => d.dish ? talk([[null, 'The heater is roaring.']]) : fight('dish') }), at([12, 1], { hidden: true, use: () => talk([[null, d.tiger ? 'The stove burns hot now.' : 'A small stove, nearly out.']]) }), at([11, 20], { hidden: true, use: () => talk([[null, d.patrol ? 'The stove is lit again.' : 'A cold stove.']]) }));
+  if (!d.pup) { hide([37, 9], () => fight('pup')); hide([37, 11], () => fight('pup')); }
+  if (d.mill) things.push(at(SPOT.mill, { k: 'miller', use: say(['miller', 'It burns day and night now. Come and warm your paws any time.']) }));
+  if (d.camp) things.push(at(SPOT.camp, { k: 'scout', use: say(['scout', 'The first quiet night in years. Thank you.']) }));
+  if (d.boss) things.push(at(SPOT.boss, { k: 'beacon', boss: true, use: say(['beacon', 'My body stays here and watches the hill. My voice goes with you. Tap my picture at the top.']) }));
+  if (!d.mast) hide([28, 10], say([null, 'The middle of the bridge is folded up. A wire runs from it to the purple box.']));
+  if (!d.rock) things.push(at(SPOT.rock, { k: 'boulder', news: d.net, use: boulder }));
+  things.push(at([10, 9.55], { k: 'post', y: 10.98, solid: false }), at([10, 10.45], { k: 'post', y: 10.98, solid: false }));
+  if (!open()) hide([10, 10], say([null, d.box ? 'The lock is off, but the gate is still frozen shut. The miller’s stove in the west could warm it.' : d.mill ? 'The ice is gone, but the big purple box still locks the gate.' : 'The gate is locked by the big purple box, and frozen shut as well.']));
+  for (const [id, r, c] of STOVES) hide([r, c], say([null, d[id] ? 'The stove burns hot now.' : 'A small stove, nearly out.']));
   blocked = new Map(things.filter(t => t.solid).map(t => [key(t.r, t.c), t]));
 }
+const open = () => Boolean(G.done.mill && G.done.box); // the gate
+const STOVES = [['stove', 41, 6], ['mill', 15, 1], ['lost', 33, 2], ['camp', 33, 20]];
 let blocked = new Map();
-const walkable = (r, c) => { const t = MAP[r]?.[c]; return Boolean(t) && ('.:G'.includes(t) || (t === '=' && G.done.bridge)) && !blocked.has(key(r, c)); };
+const walkable = (r, c) => { const t = MAP[r]?.[c]; return Boolean(t) && ('.:G'.includes(t) || (t === '=' && G.done.mast)) && !blocked.has(key(r, c)); };
 
 // ---- talking ---------------------------------------------------------------------------------------------------
 let busy = false, nextLine = null;
-const face = who => who === 'elder' || who === 'pup' ? 'art/otter.webp' : `art/${who}-scene.webp`;
+const face = who => OTTERS.includes(who) ? 'art/otter.webp' : `art/${who}-scene.webp`;
 async function talk(lines, choices) {
   const own = !busy; busy = true; stick = null; route = [];
   const box = $('talk'); let picked = 0;
@@ -142,73 +149,86 @@ async function talk(lines, choices) {
 }
 $('talk').addEventListener('click', () => nextLine?.());
 
-const elder = () => {
-  G.hints++;
-  const d = G.done, line = d.dish ? 'You woke it. I can feel the warmth from here.' : !d.net ? 'Follow the path north. That is the way my pup went.' : !d.bridge ? 'Past the meadow there is a river. The bridge was always the weak spot.' : !d.box ? 'The old ruins are on the far side of the river. Something in there keeps the gate shut.' : 'Something on the north hill hums at night. Nobody has gone to look.';
-  return talk([['elder', line], ...(G.met.burrow && !G.coal && !d.burrow ? [['elder', 'The armadillo’s burrow? There is still a coal or two in our heater. Take one.']] : [])]);
-};
-async function heater() {
-  if (G.met.burrow && !G.coal && !G.done.burrow) { G.coal = true; hud(); event('coal'); return talk([[null, 'You take a glowing coal from the heater.']]); }
-  return talk([[null, G.done.dish ? 'The heater hums along with the dish.' : 'The home heater. It is barely warm.']]);
+// Where to go next. The elder says it with words, and Beacon's antenna shows it as well.
+function hint() {
+  const d = G.done;
+  return !d.ram ? 'Follow the path north. One of those drones is standing in the way.' : !d.stove ? 'In the hollow, west of the path, there is a stove. Somebody up there needs a hand.' : !d.pup ? 'Take the pass north of the hollow. That is the way the pup went.'
+    : !d.mast ? 'Past the wood there is a river. A purple box holds the bridge up.' : !d.net ? 'Someone big is stuck in the meadow across the river, east of the path.' : !d.rock ? 'The gorilla could move the rock that blocks the path, north of the river.'
+    : !open() ? `The gate in the ruins needs ${d.mill ? '' : 'the miller’s stove in the west'}${d.mill || d.box ? '' : ' and '}${d.box ? '' : 'the big purple box broken'}.` : !d.boss ? 'Something on the north hill hums at night. Nobody has gone to look.' : parts().length < EXTRA.length ? 'The way north is open. Some fights in this land are still waiting.' : 'Nothing is left to do here. The way north is open.';
 }
-async function join(k, text, more = []) {
+const elder = () => { G.hints++; return talk([['elder', G.done.boss ? 'It went quiet on the hill. I can feel warmth from the north.' : hint()]]); };
+const heater = () => talk([[null, G.done.boss ? 'The heater hums along with the dish on the hill.' : 'The home heater. It is barely warm.']]);
+async function join(k, text) {
   busy = true;
-  await talk([[k, text], ...more, [null, `${NAME[k]} joins you.`]]);
-  G.friends.push(k); const t = things.find(t => t.k === k);
-  walkers.push(walker(k, t ? t.x : me.x, t ? t.y : me.y)); G.buddy = k; hud(); place(); event('joined-' + k); busy = false;
+  await talk([[k, text], [null, `${NAME[k]} joins you.`]]);
+  G.friends.push(k); const [r, c] = SPOT[k === 'eagle' ? 'stove' : 'net'];
+  walkers.push(walker(k, c + .5, r + .85)); G.buddy = k; hud(); place(); event('joined-' + k); busy = false;
 }
-async function takeLog(i) { G.logs.push(i); hud(); place(); event('log'); await talk([[null, G.logs.length < 3 ? (G.met.beaver ? `A good log. That makes ${G.logs.length} of 3.` : 'A good straight log. Someone could use this.') : 'The third log. That should be enough.']]); }
-async function beaver() {
-  busy = true;
-  if (!G.met.beaver) { G.met.beaver = 1; hud(); event('met-beaver'); await talk([['beaver', 'The bridge broke last winter. Bring me three good logs and I can fix it.']]); if (G.logs.length < 3) { busy = false; return; } }
-  if (G.logs.length < 3) { await talk([['beaver', G.logs.length ? `${G.logs.length} of 3 logs. The rest should be lying around this meadow.` : 'Three logs. They should be lying around this meadow.']]); busy = false; return; }
-  await talk([['beaver', 'Good wood! Stand back.']]);
-  G.done.bridge = 1; built = 0; hud(); await spread('bridge'); event('bridge');
-  await join('beaver', 'I want to build something that lasts longer than a bridge. Let me come along.');
+async function boulder() {
+  if (!G.friends.includes('gorilla')) { event('rock'); return talk([[null, 'A fallen rock blocks the way north. Only someone very strong could move it.']]); }
+  busy = true; await talk([['gorilla', 'Stand back.']]);
+  rolling = .01; await wait(calm ? 50 : 900); G.done.rock = 1; rolling = 0; place(); event('rolled'); busy = false;
+  await talk([[null, 'The gorilla rolls the rock out of the way.']]);
 }
-async function armadillo() {
-  busy = true;
-  if (!G.coal) { const first = !G.met.burrow; G.met.burrow = 1; if (first) event('met-armadillo'); await talk([['armadillo', first ? 'My burrow froze solid with my whole winter inside. I need something hot to melt the ice.' : 'Still frozen. Something hot would do it.']]); busy = false; return; }
-  await talk([['armadillo', 'Is that a coal? Give it here, quick!']]);
-  G.coal = false; G.done.burrow = 1; hud(); await spread('burrow'); event('burrow');
-  await join('armadillo', 'It is open! I owe you for that. I am small, but I do not fall over easily.');
-}
+let rolling = 0;
 
 // ---- fights ----------------------------------------------------------------------------------------------------
 const fade = async on => { $('fade').classList.toggle('on', on); await wait(calm ? 0 : 290); };
+const seen = () => load('dim-tips-' + B.who, {}); // fights this player has won with tips
 async function fight(id) {
   if (busy) return; busy = true;
-  const f = FIGHTS[id], setup = MODES[G.mode][id === 'net' ? 'first' : f.goal];
+  const f = LAND_FIGHTS[id], setup = fightSetup(id, G.mode);
   G.met[id] = 1;
-  if (G.friends.length < 2) { event('alone'); await talk([['pup', 'Help! There are two of them. You cannot do this alone!']]); busy = false; return; }
-  const no = await talk([f.ask], [id === 'dish' ? 'Touch the relic' : 'Fight', 'Not now']);
+  if (id === 'pup' && G.friends.length < 2) { event('alone'); await talk([['pup', 'Help! There are two of them. You cannot do this alone!'], [null, 'Someone in the hollow might help. A stove glows west of the path.']]); busy = false; return; }
+  const no = await talk([ASK[id]], ['Fight', 'Not now']);
   if (no) { event('not-now-' + id); busy = false; return; }
-  const have = [...G.friends]; if (id === 'tiger' && !have.includes('tiger')) have.push('tiger');
+  const have = [...G.friends]; if (id === 'stove') have.push('eagle');
   event('fight-' + id); await fade(true); $('battle').hidden = false;
-  const over = B.begin({ goal: f.goal, level: 1, setup, mode: LEVEL[G.mode][0], have, place: id, lost: () => event('lost-' + id) }); await fade(false);
+  const tips = TIPS[id] && !seen().off && !seen()[id];
+  const over = B.begin({ goal: f.goal, level: 1, seed: f.seed, setup, mode: LEVEL[G.mode][0], have, place: id, coach: tips ? () => newCoach(id) : null, lost: () => event('lost-' + id) }); await fade(false);
   const r = await over;
   await fade(true); $('battle').hidden = true; resize(); await fade(false);
   if (r.status !== 'won') { if (r.status === 'left') event('left-' + id); busy = false; return; }
-  event('won-' + id); await after[id]();
-  busy = false;
+  store('dim-tips-' + B.who, { ...seen(), [id]: 1 });
+  event('won-' + id); G.done[id] = 1; if (id === 'mast') built = 0;
+  // The eagle and the gorilla stay in sight until they join.
+  if (id === 'stove' || id === 'net') { things = things.filter(t => t.id !== id || !t.drone); for (const t of things) if (t.id === id) t.net = t.news = false; } else place();
+  await spread(id); await after[id]?.(); if (PART[id]) await part(id);
+  busy = false; save();
 }
+const gateOpens = () => open() ? [[null, 'The gate falls open.']] : [];
 const after = {
-  async net() { G.done.net = 1; place(); await spread('pass'); await talk([['pup', 'You cut me loose! I followed a hum. It comes from the north, past the river. I am going home now.']]); },
-  async box() { G.done.box = 1; place(); await spread('ruins'); await talk([[null, 'The box goes quiet and the gate falls open.']]); },
-  async tiger() { G.done.tiger = 1; await spread('tiger'); place(); await join('tiger', 'You fought for a fire that is not yours. The Fiery Tiger would never do that. I am with you.'); },
-  async patrol() { G.done.patrol = 1; place(); await spread('patrol'); await talk([['pup', 'Thank you! We are going straight home!']]); },
-  async dish() { G.done.dish = 1; place(); await spread('dish'); await spread('all'); await ending(); },
+  ram: () => talk([[null, 'The drone falls over and goes quiet. The way north is free.']]),
+  stove: () => join('eagle', 'You stood by a fire that is not yours. There is no warm air left to soar on, so I may as well fly with you.'),
+  pup: () => talk([['pup', 'You cut me loose! I followed a hum. It comes from the north, past the river. I am going home now.']]),
+  mast: () => talk([[null, 'The box goes quiet, and the bridge folds out over the river.']]),
+  net: () => join('gorilla', 'My family gave their heat away to others. I want to find more of it. I will walk with you.'),
+  mill: () => talk([['miller', 'It burns again! I can hear the ice on the gate crack.'], ...gateOpens()]),
+  box: () => talk([[null, 'The box goes quiet.'], ...gateOpens()]),
+  lost: () => talk([['pup', 'Thank you! We are going straight home!']]),
+  camp: () => talk([['scout', 'They are gone. Sit down, the soup is almost warm.']]),
+  patrol: () => talk([[null, 'The last drone drops into the grass. The meadow is quiet.']]),
+  tower: () => talk([[null, 'The box in the tower goes quiet.']]),
+  last: () => talk([['pup', 'Down! I want to go down! But you have to see it first. The light!']]),
+  async boss() {
+    await talk([['beacon', 'Stop. I can hear myself again. A voice told me to keep everyone out, and now it is gone.'], ['beacon', 'I know the lands in the north. My body is too heavy to walk with you, but my voice can come along. I will be your guide.'], [null, 'Beacon becomes your navigator. Tap its picture at the top to ask for the map.']]);
+    hud(); event('navigator'); await spread('all'); await ending();
+  },
 };
+async function part(id) {
+  event('part-' + id); hud(); const [name, use] = PART[id];
+  await talk(G.done.boss ? [[null, `You find a part: ${name}.`], ['beacon', `My ${name.toLowerCase()}! Now I have it back. It ${use}.`]] : [[null, `You find a machine part: ${name}. It must belong to something big.`]]);
+}
 const LANDS = ['Dim Flats', 'Burrow Cities', 'Frozen Coast', 'Furnace City', 'Broken Towers', 'Silent Array'];
 async function ending() {
   busy = true;
-  await talk([[null, 'The relic opens like a flower and draws a map in the air.']]);
-  const n = G.friends.length, box = $('over').firstChild, dots = [[34, 128], [92, 104], [140, 128], [194, 96], [246, 116], [290, 76]];
+  await talk([['beacon', 'Look. This is the way to the Wellspring.']]);
+  const n = parts().length, box = $('over').firstChild, dots = [[34, 128], [92, 104], [140, 128], [194, 96], [246, 116], [290, 76]];
   box.innerHTML = `<h2 tabindex="-1">The way to the Wellspring</h2><svg viewBox="0 0 360 160" role="img" aria-label="A map of six lands. The Dim Flats are lit. The Wellspring shines past the last one."><path d="M${dots.map(p => p.join(' ')).join('L')}L334 34" fill="none" stroke="#7fe0f0" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round"/>${dots.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i ? 7 : 10}" fill="${i ? '#2b525a' : '#ffcf33'}" stroke="#fff6df" stroke-width="2"/><text x="${p[0]}" y="${p[1] + (i % 2 && i < 5 ? -14 : 24)}" fill="#fff6df" font-size="12" text-anchor="middle" font-family="Barlow,sans-serif">${LANDS[i]}</text>`).join('')}<circle cx="334" cy="34" r="20" fill="#ffcf33" opacity=".25"/><circle cx="334" cy="34" r="10" fill="#fff0b0"/><text x="334" y="12" fill="#ffcf33" font-size="12" text-anchor="end" font-family="Barlow,sans-serif">Wellspring</text></svg>
 <p id="oText"></p>
 <fieldset><legend>Did you know where to go?</legend><div class="row" data-q="knew"><button>Always</button><button>Mostly</button><button>No</button></div></fieldset>
 <fieldset><legend>After a fight, did you want to find the next one?</legend><div class="row" data-q="next"><button>Yes</button><button>Sometimes</button><button>No</button></div></fieldset><button class="main">Keep walking</button>`;
-  $('oText').textContent = `You crossed the Dim Flats in ${B.clock(G.seconds)} with ${n} of 6 animals, on ${LEVEL[G.mode][0]}.` + (n < 6 ? ' Someone out there still needs help.' : ' Nobody was left behind.');
+  $('oText').textContent = `You crossed the Dim Flats in ${B.clock(G.seconds)} on ${LEVEL[G.mode][0]}, and won ${n} of ${EXTRA.length} optional fights.` + (n < EXTRA.length ? ' Someone out there still needs help.' : ' Nobody was left behind.') + ' The next land is not built yet.';
   box.querySelectorAll('[data-q]').forEach(q => q.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; q.querySelectorAll('button').forEach(x => x.ariaPressed = String(x === b)); G[q.dataset.q] = b.textContent; save(); }));
   if (!G.finished) { G.finished = Math.round(G.seconds); event('finished'); }
   $('over').hidden = false; box.querySelector('h2').focus();
@@ -217,7 +237,7 @@ async function ending() {
 }
 
 // ---- warmth: frost turns to green around the places you help -----------------------------------------------------
-const SPOTS = { ...WARM, all: [19, 11, 34] };
+const SPOTS = { ...WARM, all: [25, 10.5, 40] };
 const grown = {}; // how far each place has spread, 0 to 1
 const smooth = t => t * t * (3 - 2 * t);
 function warmth(x, y) { let v = 0; for (const k in grown) { const [r, c, R] = SPOTS[k], q = R * grown[k]; if (q <= 0) continue; const d = Math.hypot(x - c - .5, y - r - .5); if (d < q) v = Math.max(v, clamp((q - d) / (q * .22), 0, 1)); } return v; }
@@ -271,10 +291,8 @@ function begin(dir) { // start walking one tile, or use what is in the way
 function arrive() {
   me.r = me.to[0]; me.c = me.to[1]; me.to = null; G.pos = [me.r, me.c]; G.steps++;
   if (G.steps === 4) $('tip').hidden = true;
-  const t = things.find(t => t.take && t.r === me.r && t.c === me.c); if (t) { route = []; goal = null; stick = null; return t.take(); }
-  // The first friend calls out when you come near.
-  const f = things.find(t => t.k === FRIENDS[G.leader][0] && !G.done.net && Math.abs(t.r - me.r) + Math.abs(t.c - me.c) <= 3);
-  if (f && !G.friends.includes(f.k)) { route = []; goal = null; stick = null; turn([f.r, f.c]); f.use(); }
+  // The eagle calls out when you come near its stove.
+  if (!G.done.stove && !G.met.stove && Math.abs(SPOT.stove[0] - me.r) + Math.abs(SPOT.stove[1] - me.c) <= 3) { route = []; goal = null; stick = null; turn(SPOT.stove); fight('stove'); }
 }
 function move(dt) {
   if (busy) { me.moving = false; return; }
@@ -338,7 +356,7 @@ const release = e => {
   if (!tap || !G) return; if (busy) return nextLine?.();
   const [r, c] = tileAt(e.clientX, e.clientY);
   // Tall things can be tapped on their body as well as at their feet.
-  const t = [blocked.get(key(r, c)), blocked.get(key(r + 1, c))].find(t => t && (t.r === r || (!t.hidden && t.k !== 'log')));
+  const t = [blocked.get(key(r, c)), blocked.get(key(r + 1, c))].find(t => t && (t.r === r || !t.hidden));
   const p = path(me.to || cell(), t ? [t.r, t.c] : [r, c], Boolean(t)); if (!p) return;
   route = p.steps; goal = t && p.arrived ? t : null; bumped = ''; mark = { x: (t ? t.c : p.arrived ? c : (route.at(-1) || cell())[1]) + .5, y: (t ? t.r : p.arrived ? r : (route.at(-1) || cell())[0]) + .6, t: 0 };
 };
@@ -367,7 +385,7 @@ function sprite(k, x, y, s = 1, v = 1, a = 1) { const [w, h, f] = THING[k]; g.gl
 function thing(k, x, y, s, a = 1) { const w = warmth(x, y - .3); if (w < 1) sprite(k, x, y, s, 0, a); if (w > 0) sprite(k, x, y, s, 1, w * a); }
 const shadow = (x, y, w, a = .3) => { g.fillStyle = `rgba(24,44,42,${a})`; g.beginPath(); g.ellipse((x - cam.x) * T, (y - cam.y) * T, w * T, w * .36 * T, 0, 0, 7); g.fill(); };
 function animal(w, now) {
-  const base = w.k === 'elder' || w.k === 'pup' ? 'otter' : w.k, fly = base === 'eagle', z = SIZE[w.k], s = z * T;
+  const base = OTTERS.includes(w.k) ? 'otter' : w.k, fly = base === 'eagle', z = SIZE[w.k], s = z * T;
   const beat = fly ? Math.floor(now / 150) % 4 : w.moving ? Math.floor(w.step / .3) % 4 : 0, col = [0, 1, 0, 2][beat], row = w.dir === 'down' ? 0 : w.dir === 'up' ? 2 : 1;
   const lift = fly ? .42 + Math.sin(now / 340) * .06 : 0, puff = w.moving || fly ? 1 : 1 + Math.sin(now / 520 + w.x) * .012;
   g.save(); g.globalAlpha = w.a ?? 1; shadow(w.x, w.y + .02, z * (fly ? .22 : .27), fly ? .22 : .3);
@@ -391,8 +409,8 @@ function render(now) {
   const x0 = Math.max(0, cam.x), y0 = Math.max(0, cam.y), x1 = Math.min(MW, cam.x + vw / T), y1 = Math.min(MH, cam.y + vh / T);
   g.imageSmoothingQuality = 'high';
   g.drawImage(ground, x0 * G80, y0 * G80, (x1 - x0) * G80, (y1 - y0) * G80, (x0 - cam.x) * T, (y0 - cam.y) * T, (x1 - x0) * T, (y1 - y0) * T);
-  sprite('stump', 10.5, 19.15, 1);
-  if (G.done.bridge) { const h = clamp(built, 0, 1), [w, H] = THING.bridge, im = pics.bridge[1]; g.drawImage(im, 0, im.height * (1 - h), im.width, im.height * h, (10.5 - w / 2 - cam.x) * T, (19.15 - H * h - cam.y) * T, w * T, H * h * T); }
+  sprite('stump', 10.5, 29.15, 1);
+  if (G.done.mast) { const h = clamp(built, 0, 1), [w, H] = THING.bridge, im = pics.bridge[1]; g.drawImage(im, 0, im.height * (1 - h), im.width, im.height * h, (10.5 - w / 2 - cam.x) * T, (29.15 - H * h - cam.y) * T, w * T, H * h * T); }
   if (mark) { mark.t += .03; if (mark.t > 1) mark = null; else { g.strokeStyle = `rgba(255,246,223,${1 - mark.t})`; g.lineWidth = 3; g.beginPath(); g.ellipse((mark.x - cam.x) * T, (mark.y - cam.y) * T, T * (.2 + mark.t * .25), T * (.12 + mark.t * .15), 0, 0, 7); g.stroke(); } }
   const seen = o => o.x > x0 - 2.6 && o.x < x1 + 2.6 && o.y > y0 - .2 && o.y < y1 + 4, all = [];
   for (const o of still) if (seen(o)) all.push([o.y, () => {
@@ -401,18 +419,20 @@ function render(now) {
     thing(o.k, o.x, o.y, o.s, hide ? .5 : 1);
   }]);
   for (const t of things) if (t.k && seen(t)) all.push([t.y, () => {
-    if (THING[t.k]) sprite(t.k, t.x, t.y, t.k === 'relic' ? .8 : 1, 1);
+    if (t.k === 'boulder') { if (rolling) rolling = Math.min(1, rolling + .02); thing('rock', t.x + rolling * 2.4, t.y, 1.5, 1 - rolling * .8); }
+    else if (THING[t.k]) sprite(t.k, t.x, t.y, 1, 1);
+    else if (t.boss) { const b = calm || G.done.boss ? 0 : Math.sin(now / 420) * .05; shadow(t.x, t.y, .8); art('beacon', t.x, t.y + .05 + b, 2.3); }
     else if (t.drone) { const b = calm ? 0 : Math.sin(now / 300 + t.x) * .07; shadow(t.x, t.y, .32); art(t.k, t.x, t.y - .22 + b, 1.05); }
     else if (t.k === 'box') { shadow(t.x, t.y, .5); art('box', t.x, t.y + .1, 1.5); }
     else { animal({ k: t.k, x: t.x, y: t.y, dir: 'down', step: 0 }, now); if (t.net) net(t.x, t.y, SIZE[t.k] * .95); }
   }]);
   walkers.forEach((w, i) => w.a > .02 && all.push([w.y - i * .001, () => animal(w, now)]));
-  if (!G.done.box) all.push([8.99, () => { const y = (8.55 - cam.y) * T, a = (9.95 - cam.x) * T, b = (11.05 - cam.x) * T; for (const [k, w, c] of [[0, .14, 'rgba(229,67,45,.45)'], [0, .05, '#fff0e0'], [.36, .14, 'rgba(229,67,45,.45)'], [.36, .05, '#fff0e0']]) { g.strokeStyle = c; g.lineWidth = w * T; g.beginPath(); g.moveTo(a, y - k * T); g.lineTo(b, y - k * T); g.stroke(); } }]);
+  if (!open()) all.push([10.99, () => { const y = (10.55 - cam.y) * T, a = (9.95 - cam.x) * T, b = (11.05 - cam.x) * T; for (const [k, w, c] of [[0, .14, 'rgba(229,67,45,.45)'], [0, .05, '#fff0e0'], [.36, .14, 'rgba(229,67,45,.45)'], [.36, .05, '#fff0e0']]) { g.strokeStyle = c; g.lineWidth = w * T; g.beginPath(); g.moveTo(a, y - k * T); g.lineTo(b, y - k * T); g.stroke(); } }]);
   all.sort((a, b) => a[0] - b[0]).forEach(a => a[1]());
-  glow(10, 33.6, G.done.dish ? 3.4 : 2.5, G.done.dish ? .42 : .3, now);
-  if (G.done.tiger) glow(1.5, 12.3, 2, .35, now); if (G.done.patrol) glow(20.5, 11.3, 2, .35, now); if (G.done.dish) { glow(9.5, 4.3, 2.2, .4, now); glow(10.5, 4.3, 2, .3, now); }
+  glow(10, 45.6, G.done.boss ? 3.4 : 2.5, G.done.boss ? .42 : .3, now);
+  for (const [id, r, c] of STOVES) if (G.done[id]) glow(c + .5, r + .3, 2, .35, now);
   weather(now);
-  for (const t of things) if (t.news && seen(t)) news(t.x, t.y - (t.drone ? 1.5 : t.k === 'box' ? 1.75 : t.k === 'relic' ? 1.1 : (SIZE[t.k] || 1) * (t.k === 'eagle' ? 1.05 : .88)) - .2, now);
+  for (const t of things) if (t.news && seen(t)) news(t.x, t.y - (t.boss ? 2.4 : t.drone ? 1.5 : t.k === 'box' ? 1.75 : t.k === 'boulder' ? 1.5 : (SIZE[t.k] || 1) * (t.k === 'eagle' ? 1.05 : .88)) - .2, now);
   if (stick) { g.fillStyle = 'rgba(11,26,32,.35)'; g.beginPath(); g.arc(stick.x, stick.y, 56, 0, 7); g.fill(); g.fillStyle = 'rgba(255,246,223,.75)'; g.beginPath(); const dx = stick.px - stick.x, dy = stick.py - stick.y, d = Math.hypot(dx, dy) || 1, q = Math.min(d, 40); g.arc(stick.x + dx / d * q, stick.y + dy / d * q, 22, 0, 7); g.fill(); }
 }
 let last = 0, tick = 0, slow = 0;
@@ -430,11 +450,12 @@ function frame(now) {
 
 // ---- screens ---------------------------------------------------------------------------------------------------
 function hud() {
-  $('friends').replaceChildren(...TEAM.map(k => {
+  $('friends').replaceChildren(...party().map(k => {
     const b = document.createElement('button'), met = G.friends.includes(k); b.dataset.v = k; b.className = met ? '' : 'unmet'; b.disabled = !met;
     b.innerHTML = `<img src="art/${k}.webp" alt="">`; b.ariaLabel = met ? `${NAME[k]}${k === me.k ? ', leading' : '. Tap to lead'}` : 'Not met yet'; b.ariaPressed = String(k === me.k); return b;
   }));
-  const logs = !G.done.bridge && (G.logs.length || G.met.beaver); $('bag').hidden = !logs && !G.coal; $('bag').innerHTML = (logs ? `<img src="land/log1.webp" alt="Logs">${G.logs.length} of 3` : '') + (G.coal ? '<svg width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="A glowing coal"><path d="M4 13L8 5L16 4L21 11L18 20L7 20Z" fill="#e5432d" stroke="#3a2820" stroke-width="2"/><path d="M9 13L12 8L16 12L13 17Z" fill="#ffcf5a"/></svg>' : '');
+  const n = parts().length; $('bag').hidden = !n; $('bag').textContent = `${n} of ${EXTRA.length} parts`;
+  $('nav').hidden = !G.done.boss;
 }
 function enter() { // put a saved or new game on the screen
   for (const k in grown) delete grown[k]; for (const k of G.warm) grown[k] = 1;
@@ -445,12 +466,12 @@ function enter() { // put a saved or new game on the screen
 }
 let choice = 'ferret';
 function startScreen() {
-  busy = false; const old = load(saveKey(), null), ok = old?.v === 1;
+  busy = false; const old = load(saveKey(), null), ok = old?.v === 2;
   G = ok ? old : fresh(choice); enter(); $('hud').hidden = $('tip').hidden = true;
   $('keep').hidden = !ok; if (ok) $('keep').textContent = `Continue with the ${NAME[lead()].toLowerCase()}`; $('play').textContent = ok ? 'Start a new walk' : 'Start'; $('play').className = ok ? '' : 'main';
   $('player').textContent = B.who; $('start').hidden = $('who').hidden = false; $('how').hidden = true; choose(ok ? old.leader : choice);
 }
-function choose(k) { choice = k; for (const b of $('pick').children) b.ariaPressed = String(b.dataset.v === k); $('why').textContent = WHY[k]; }
+function choose(k) { choice = k; for (const b of $('pick').children) b.ariaPressed = String(b.dataset.v === k); $('why').replaceChildren(...WHY[k].map((t, i) => { const e = document.createElement(i ? 'b' : 'span'); e.textContent = t; return e; })); }
 for (const k in WHY) { const b = document.createElement('button'); b.dataset.v = k; b.innerHTML = `<img src="art/${k}-scene.webp" alt="" width="300" height="300"><b>${NAME[k]}</b>`; b.addEventListener('click', () => choose(k)); $('pick').append(b); }
 function go() { $('start').hidden = true; $('hud').hidden = false; $('tip').hidden = G.steps >= 4; hud(); canvas.focus({ preventScroll: true }); }
 // The second page of the start screen: how hard this walk will be. It cannot be changed until the next walk.
@@ -469,9 +490,29 @@ $('play').addEventListener('click', () => askLevel(async () => {
 }));
 $('player').addEventListener('click', () => { B.setPlayer(B.who === 'Player 1' ? 'Player 2' : 'Player 1'); startScreen(); });
 $('menu').addEventListener('click', () => {
-  if (busy) return; const f = B.fights().filter(x => x.result !== 'restarted'), w = f.filter(x => x.result === 'won').length;
-  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and found ${G.friends.length} of 6 animals. This walk is on ${LEVEL[G.mode][0]}.${f.length ? ` You won ${w} of ${f.length} fights.` : ''} The game saves by itself on this phone.`; $('dMenu').showModal();
+  if (busy) return;
+  $('mText').textContent = `${B.who} has walked for ${B.clock(G.seconds)} and won ${NEEDED.filter(k => G.done[k]).length} of ${NEEDED.length} needed and ${parts().length} of ${EXTRA.length} optional fights. This walk is on ${LEVEL[G.mode][0]}. The game saves by itself on this phone.`; tipButton(); $('dMenu').showModal();
 });
+const tipButton = () => { $('mTips').textContent = seen().off ? 'Tips: off' : 'Tips: on'; };
+$('mTips').addEventListener('click', () => { store('dim-tips-' + B.who, seen().off ? {} : { off: 1 }); tipButton(); }); // turning tips on shows them all again
+// ---- the navigator ---------------------------------------------------------------------------------------------
+$('nav').addEventListener('click', () => {
+  if (busy) return; const d = G.done, c = $('nMap'), x = c.getContext('2d'), q = 8, rows = 50, box = $('nText'); event('nav');
+  c.width = MW * q * 2; c.height = rows * q * 2; x.scale(2, 2); x.imageSmoothingQuality = 'high'; x.drawImage(ground, 0, 0, MW * G80, rows * G80, 0, 0, MW * q, rows * q);
+  const dot = (r, k, fill, R, t) => { x.beginPath(); x.arc((k + .5) * q, (r + .5) * q, R, 0, 7); x.fillStyle = fill; x.fill(); x.lineWidth = 2; x.strokeStyle = '#0b1a20'; x.stroke(); if (t) { x.fillStyle = '#1c1a10'; x.font = '700 13px "Barlow Condensed",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, (k + .5) * q, (r + .55) * q); } };
+  if (d.lost) for (const k of EXTRA) if (!d[k]) dot(...(Array.isArray(SPOT[k][0]) ? SPOT[k][0] : SPOT[k]), '#ffcf33', 8, '!');
+  dot(me.r, me.c, '#fff6df', 6);
+  const add = (title, text) => { const p = document.createElement('p'), b = document.createElement('b'); b.textContent = title; p.append(b, text); box.append(p); };
+  box.replaceChildren(); add('You are the white dot. ', 'The land is green where you helped.');
+  const f = B.fights().filter(y => y.result !== 'restarted'), won = f.filter(y => y.result === 'won').length;
+  add('Lens: ', d.lost ? parts().length < EXTRA.length ? 'the yellow marks are fights you have not won.' : 'every fight here is won.' : 'missing.');
+  add('Antenna: ', d.tower ? hint() : 'missing.');
+  add('Clock: ', d.camp ? `you walked for ${B.clock(G.seconds)} and won ${won} of ${f.length} fights in all.` : 'missing.');
+  add('Memory card: ', d.patrol ? 'Beam drones shoot 5 tiles and stop at the first thing. Ram drones charge 4 tiles and push. Burst drones hit all 6 tiles around them.' : 'missing.');
+  add('Speaker: ', d.last ? `${NAME[G.leader]}: ${WHY[G.leader][1]} Eagle: flies over walls and lifts drones or small friends. Gorilla: strong but slow, and throws rubble.` : 'missing.');
+  $('dNav').showModal();
+});
+$('nClose').addEventListener('click', () => $('dNav').close());
 $('mClose').addEventListener('click', () => $('dMenu').close());
 $('mRules').addEventListener('click', () => { $('dMenu').close(); B.rules(); });
 $('mNew').addEventListener('click', () => { $('dMenu').close(); save(); startScreen(); });

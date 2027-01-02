@@ -1,5 +1,5 @@
 <canvas id="world" tabindex="0" role="application" aria-label="The Dim Flats. Tap where to go, slide a thumb, or use the arrow keys. Enter talks to what is in front of you."></canvas>
-<div id="hud" hidden><div id="friends" class="panel" role="group" aria-label="Your animals"></div><div id="bag" class="panel" hidden></div><button id="menu" aria-label="Menu"><i></i><i></i><i></i></button></div>
+<div id="hud" hidden><div id="friends" class="panel" role="group" aria-label="Your animals"></div><div id="bag" class="panel" hidden></div><button id="nav" hidden aria-label="Ask Beacon for the map"><img src="art/beacon.webp" alt=""></button><button id="menu" aria-label="Menu"><i></i><i></i><i></i></button></div>
 <div id="tip" class="panel" hidden>Tap where to go, or slide your thumb to walk.</div>
 <div id="talk" class="panel" hidden aria-live="polite"></div>
 <div id="start" hidden><div class="panel"><div id="who"><h1>The Dim Flats</h1><p>The Sun is half dark, and home is getting colder. Who will you lead?</p>
@@ -8,5 +8,6 @@
 <div id="how" hidden><h2 tabindex="-1">How hard should it be?</h2><p>Every fight of this walk stays at this difficulty.</p><div id="levels"></div><div class="row foot"><button id="back">Back</button><button class="main" id="ready">Start walking</button></div></div></div></div>
 <div id="over" hidden><div class="panel"></div></div>
 <dialog id="dMenu"><h2 tabindex="-1" autofocus>The Dim Flats</h2><div class="body"><p id="mText"></p></div>
-<div class="row"><button id="mRules">Battle rules</button><button id="mNew">Start over</button></div><div class="row foot"><button class="main" id="mClose">Keep walking</button></div></dialog>
+<div class="row"><button id="mRules">Battle rules</button><button id="mTips"></button><button id="mNew">Start over</button></div><div class="row foot"><button class="main" id="mClose">Keep walking</button></div></dialog>
+<dialog id="dNav"><h2 tabindex="-1" autofocus>Beacon, your navigator</h2><div class="body"><canvas id="nMap" role="img" aria-label="Map of the Dim Flats"></canvas><div id="nText"></div></div><div class="row foot"><button class="main" id="nClose">Keep walking</button></div></dialog>
 <div id="fade"></div><div id="load" role="status">Loading</div>

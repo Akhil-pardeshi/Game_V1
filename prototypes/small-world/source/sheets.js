@@ -1,6 +1,6 @@
 // node sheets.js <outdir>: one sheet per animal, 3 columns (stand, step, step) by 3 rows (down, right, up), 200 px cells.
 const { chromium } = require('playwright'), fs = require('fs');
-const src = ['../../battle-test/art-source/paint.js', '../../battle-test/art-source/cast.js', 'walk.js'].map(f => fs.readFileSync(__dirname + '/' + f, 'utf8')).join('\n');
+const src = ['../../battle-test/art-source/paint.js', '../../battle-test/art-source/cast.js', '../../hex-battle/art-source/flats.js', 'walk.js'].map(f => fs.readFileSync(__dirname + '/' + f, 'utf8')).join('\n');
 const out = process.argv[2] || '.';
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 600, height: 600 } }); p.on('pageerror', e => console.log(e.message));
