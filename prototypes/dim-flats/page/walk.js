@@ -377,7 +377,7 @@ function begin() {
 }
 const goNow = () => { $('start').hidden = true; busy = false; $('tip').hidden = G.dist > 3; };
 $('keep').addEventListener('click', () => { goNow(); const id = B.saved(); if (id && G.training === id) return train(id); if (id && LAND_FIGHTS[id] && !G.done[id]) { event('back-in-fight'); return ask(id, true); } if (G.done.boss && !G.lesson) lesson(); });
-$('play').addEventListener('click', async () => { store('battle', null); store('mode', mode); store('who', who); G = fresh(pickd, mode, who); event('start'); enter(); goNow(); $('tip').hidden = true; await talk([['elder', 'The stove ran all night and we are still cold. It is dying.'], ['elder', 'One of my pups went down the old road to look for help and has not come back. Will you go after it?']]); $('tip').hidden = false; });
+$('play').addEventListener('click', async () => { store('battle', null); store('mode', mode); store('who', who); G = fresh(pickd, mode, who); event('start'); enter(); goNow(); save(); $('tip').hidden = true; await talk([['elder', 'The stove ran all night and we are still cold. It is dying.'], ['elder', 'One of my pups went down the old road to look for help and has not come back. Will you go after it?']]); $('tip').hidden = false; });
 // One record for each walk, so Claude can see where a player got stuck.
 let db = null, sending = 0;
 function share() { if (!db || !G) return; clearTimeout(sending); sending = setTimeout(() => { const { x, y, v, waves, team, opened, seen, drillWave, ...run } = G; db.doc('runs/' + G.id).set({ ...run, dist: Math.round(G.dist), seconds: Math.round(G.seconds), x: Math.round(x), y: Math.round(y), updated: new Date().toISOString(), done: Object.keys(G.done).join(' '), found: Object.keys(G.found).join(' '), tries: JSON.stringify(G.tries), events: JSON.stringify(G.events), friends: G.friends.join(' '), walk: lead(), up: Object.entries(G.up).map(x => x.join('')).join(' '), chips: have(), earned: earned(), warm: G.warm.join(' ') }).catch(() => {}); }, 800); }
@@ -403,7 +403,7 @@ $('map').addEventListener('click', () => {
 });
 $('mClose').addEventListener('click', () => $('dMap').close());
 $('again').addEventListener('click', () => { $('dMap').close(); $('dSure').showModal(); }); $('stay').addEventListener('click', () => $('dSure').close()); $('sure').addEventListener('click', () => { $('dSure').close(); try { localStorage.removeItem('dim3-walk'); } catch {} begin(); });
-addEventListener('pagehide', () => { if (G && $('start').hidden) save(); });
+const leave = () => { if (G && $('start').hidden) save(); }; addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); }); // an app in the background can be closed without a pagehide
 ['cut', 'stove', 'stub', 'bridge', 'rail', 'signal', 'wall', 'post0', 'post1', ...OTTERS, 'ram', 'beam', 'burst', 'ferret', 'armadillo', 'skunk', 'eagle', 'gorilla'].forEach(pic);
 if (!navigator.connection?.saveData) addEventListener('load', () => setTimeout(() => ['elder', 'pup', 'miller', 'scout', 'ferret', 'armadillo', 'skunk', 'eagle', 'gorilla', 'beacon', 'beacon-friend', 'ram', 'beam', 'burst'].forEach(k => { new Image().src = `art/face-${k}.webp`; }), 1200)); // so that nobody appears late
 begin(); requestAnimationFrame(frame);

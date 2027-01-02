@@ -19,6 +19,6 @@ front && say "in front after the start" || fail "not in front"
 $A shell input keyevent BACK; sleep 3; front && fail "back does not leave the walk" || say "back leaves the walk"
 $A shell am start -n $P/.MainActivity > /dev/null; sleep 3; front && say "comes back" || fail "does not come back"
 $A shell input keyevent HOME; sleep 8; $A shell am force-stop $P; $A shell am start -W -n $P/.MainActivity > /dev/null; wait_for "Go on where you were"; shot 4-again
-$A shell settings put system accelerometer_rotation 0; $A shell settings put system user_rotation 1; sleep 5; wait_for "Go on where you were"; shot 5-wide
+$A shell settings put system accelerometer_rotation 0; $A shell settings put system user_rotation 1; sleep 5; wait_for "Go on where you were"; shot 5-wide; tap "Go on where you were"; sleep 4; shot 6-walk-again; front || fail "stopped after going on"
 $A logcat -d | grep -E "FATAL EXCEPTION|chromium: .*(Uncaught|ERROR:CONSOLE)|AndroidRuntime: .*$P" | head -5 > /tmp/bad.txt; [ -s /tmp/bad.txt ] && fail "$(tr '\n' ' ' < /tmp/bad.txt)" || say "no crash and no page errors"
 say "WebView $($A shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d ' ')"; $A emu kill > /dev/null; exit $bad
