@@ -11,10 +11,12 @@ sleep 15; $A shell settings put secure immersive_mode_confirmations confirmed; $
 text() { $A shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; $A exec-out cat /sdcard/u.xml; }
 wait_for() { for i in $(seq 20); do text | grep -q "$1" && { say "shows: $1"; return 0; }; sleep 3; done; fail "does not show: $1"; text | grep -o 'text="[^"]\+"' | head -20; return 1; }
 tap() { B=$(text | grep -o "text=\"$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $B; [ -n "$4" ] && $A shell input tap $((($1+$3)/2)) $((($2+$4)/2)); }
+# A tap right after the start can miss, because the page still moves when the system bars go away. The count is reported, so a button that often needs two taps shows.
+press() { for n in 1 2 3; do sleep 4; tap "$1"; for i in 1 2 3; do text | grep -q "$2" && { say "$1: worked at tap $n"; return 0; }; sleep 2; done; done; fail "$1 does nothing"; }
 front() { $A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | grep -q $P; }
 shot() { $A exec-out screencap -p > $S/$1.png; }
 $A logcat -c; $A shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"
-wait_for "Start a new walk"; shot 1-start; tap "Start a new walk"; wait_for "The stove ran all night"; shot 2-talk; tap Next; sleep 3; tap Next; sleep 4; shot 3-walk
+wait_for "Start a new walk"; shot 1-start; press "Start a new walk" "The stove ran all night"; wait_for "The stove ran all night"; shot 2-talk; tap Next; sleep 3; tap Next; sleep 4; shot 3-walk
 front && say "in front after the start" || fail "not in front"
 # The page decides what back does, and it can take a few seconds to answer without a graphics card.
 $A shell input keyevent BACK; for i in $(seq 15); do sleep 2; front || break; done; front && fail "back does not leave the walk" || say "back leaves the walk after $((i*2)) s"
