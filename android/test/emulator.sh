@@ -1,0 +1,22 @@
+#!/bin/bash
+# emulator.sh <android api> <apk>: installs the app in a fresh emulator and checks that it starts, plays, goes back and remembers the walk.
+API=$1; APK=$2; S=/tmp/shots; mkdir -p $S; T=$ANDROID_HOME/cmdline-tools/latest/bin; IMG="system-images;android-$API;google_apis;x86_64"; P=com.gamev1.dimflats; bad=0
+say() { echo "::notice title=Android $API::$*"; }; fail() { echo "::error title=Android $API::$*"; bad=1; }
+yes | $T/sdkmanager --install "$IMG" emulator platform-tools > /dev/null 2>&1; echo no | $T/avdmanager create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null
+$ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emu.log 2>&1 &
+A=$ANDROID_HOME/platform-tools/adb; timeout 400 $A wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { fail no boot; tail -5 /tmp/emu.log; exit 1; }
+sleep 15; $A shell settings put secure immersive_mode_confirmations confirmed; $A install "$APK" || { fail install; exit 1; }
+text() { $A shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; $A exec-out cat /sdcard/u.xml; }
+wait_for() { for i in $(seq 20); do text | grep -q "$1" && { say "shows: $1"; return 0; }; sleep 3; done; fail "does not show: $1"; text | grep -o 'text="[^"]\+"' | head -20; return 1; }
+tap() { B=$(text | grep -o "text=\"$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $B; [ -n "$4" ] && $A shell input tap $((($1+$3)/2)) $((($2+$4)/2)); }
+front() { $A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | grep -q $P; }
+shot() { $A exec-out screencap -p > $S/$1.png; }
+$A logcat -c; $A shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"
+wait_for "Start a new walk"; shot 1-start; tap "Start a new walk"; wait_for "The stove ran all night"; shot 2-talk; tap Next; sleep 3; tap Next; sleep 4; shot 3-walk
+front && say "in front after the start" || fail "not in front"
+$A shell input keyevent BACK; sleep 3; front && fail "back does not leave the walk" || say "back leaves the walk"
+$A shell am start -n $P/.MainActivity > /dev/null; sleep 3; front && say "comes back" || fail "does not come back"
+$A shell input keyevent HOME; sleep 8; $A shell am force-stop $P; $A shell am start -W -n $P/.MainActivity > /dev/null; wait_for "Go on where you were"; shot 4-again
+$A shell settings put system accelerometer_rotation 0; $A shell settings put system user_rotation 1; sleep 5; wait_for "Go on where you were"; shot 5-wide
+$A logcat -d | grep -E "FATAL EXCEPTION|chromium: .*(Uncaught|ERROR:CONSOLE)|AndroidRuntime: .*$P" | head -5 > /tmp/bad.txt; [ -s /tmp/bad.txt ] && fail "$(tr '\n' ' ' < /tmp/bad.txt)" || say "no crash and no page errors"
+say "WebView $($A shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d ' ')"; $A emu kill > /dev/null; exit $bad
