@@ -18,15 +18,18 @@ wait_for() { for i in $(seq 30); do shows "$1" && { say "shows: $1"; return 0; }
 # Where a button is on the screen. Only the camera hole takes room, at the top, or at the left when turned.
 tap() { local at=$(ask "$SEEN (() => { const b = [...document.querySelectorAll('button')].find(e => e.textContent.includes('$1') && seen(e)); if (!b) return ''; const r = b.getBoundingClientRect(), d = devicePixelRatio; return [(r.x + r.width / 2) * d, (r.y + r.height / 2) * d, innerWidth * d, innerHeight * d].map(Math.round).join(' '); })(); }")
   [[ "$at" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || return 1; set -- $at; local size=$($A shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); local w=${size%x*} h=${size#*x}; [ $3 -gt $4 ] && { local k=$w; w=$h; h=$k; }
-  SPOT="$(($1 + w - $3)) $(($2 + h - $4)), page $3 x $4, screen $w x $h"; $A shell input tap $(($1 + w - $3)) $(($2 + h - $4)); }
+  SPOT="$(($1 + w - $3)) $(($2 + h - $4)), page $3 x $4, screen $w x $h"; $A shell input swipe $(($1 + w - $3)) $(($2 + h - $4)) $(($1 + w - $3)) $(($2 + h - $4)) ${HOLD:-60}; }
 # Taps until the next thing shows, or until the button is gone. The number of taps is reported, so a button that needs two is noticed.
-press() { ask "addEventListener('pointerdown', e => { window.touched = [e.clientX, e.clientY, e.target.id || e.target.tagName].map(v => v.toFixed ? v.toFixed() : v).join(' '); }, true)" > /dev/null
+listen() { ask "window.felt || ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'click'].forEach(t => addEventListener(t, e => felt.push(t + ' ' + (e.target.id || e.target.textContent.trim().slice(0, 9)) + ' at ' + Math.round(e.timeStamp) + ', seen ' + Math.round(performance.now())), true)); window.felt = []; 1" > /dev/null; }
+press() { listen
   for n in 1 2 3; do tap "$1"; for i in $(seq 12); do if [ "$2" = gone ]; then gone "$1"; else shows "$2"; fi && { say "$1: worked at tap $n, after about $i s"; return 0; }; sleep 1; done; done
-  fail "$1 does nothing. Last tap at $SPOT, the page felt: $(ask "window.touched + ', ratio ' + devicePixelRatio")"; }
+  fail "$1 does nothing. Last tap at $SPOT, the page felt: $(ask "felt.join('; ')")"; }
+# A finger that stays on a button for almost a second, as on a slow phone.
+hold() { listen; HOLD=900 tap "$1"; sleep 4; local f=$(ask "felt.join('; ')"); [[ "$f" == *click* ]] && say "a slow press works" || fail "a slow press does nothing, the page felt: $f"; }
 front() { $A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | grep -q $P; }
 shot() { $A exec-out screencap -p > $S/$1.png; }
 $A logcat -c; $A shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"
-wait_for "Start a new walk"; shot 1-start; press "Start a new walk" "The stove ran all night"; shot 2-talk; tap Next || fail "no Next button"; sleep 3; tap Next; sleep 4; shot 3-walk
+wait_for "Start a new walk"; shot 1-start; hold Hard; press "Start a new walk" "The stove ran all night"; shot 2-talk; tap Next || fail "no Next button"; sleep 3; tap Next; sleep 4; shot 3-walk
 front && say "in front after the start" || fail "not in front"
 # The page decides what back does, and it can take a few seconds to answer without a graphics card.
 $A shell input keyevent BACK; for i in $(seq 15); do sleep 2; front || break; done; front && fail "back does not leave the walk" || say "back leaves the walk after $((i*2)) s"
