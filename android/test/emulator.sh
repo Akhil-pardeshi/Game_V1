@@ -12,14 +12,17 @@ sleep 15; $A shell settings put secure immersive_mode_confirmations confirmed; $
 ask() { local pid=$($A shell pidof $P | tr -d '\r'); [ -n "$pid" ] || { echo "app not running"; return 1; }; $A forward tcp:9222 localabstract:webview_devtools_remote_$pid > /dev/null && timeout 10 node "$(dirname "$0")/ask.js" 9222 "$1" 2>&1; }
 # The text a player sees: not hidden, and inside the screen.
 SEEN='{ const seen = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 0;'
-shows() { ask "$SEEN [...document.querySelectorAll('body *')].some(e => e.textContent.includes('$1') && ![...e.children].some(c => c.textContent.includes('$1')) && seen(e)); }" | grep -qx true; }
+there() { ask "$SEEN [...document.querySelectorAll('body *')].some(e => e.textContent.includes('$1') && ![...e.children].some(c => c.textContent.includes('$1')) && seen(e)); }"; }
+shows() { there "$1" | grep -qx true; }; gone() { there "$1" | grep -qx false; } # no answer is neither
 wait_for() { for i in $(seq 30); do shows "$1" && { say "shows: $1"; return 0; }; sleep 2; done; fail "does not show: $1"; ask "document.body.innerText.slice(0, 600)"; return 1; }
 # Where a button is on the screen. Only the camera hole takes room, at the top, or at the left when turned.
 tap() { local at=$(ask "$SEEN (() => { const b = [...document.querySelectorAll('button')].find(e => e.textContent.includes('$1') && seen(e)); if (!b) return ''; const r = b.getBoundingClientRect(), d = devicePixelRatio; return [(r.x + r.width / 2) * d, (r.y + r.height / 2) * d, innerWidth * d, innerHeight * d].map(Math.round).join(' '); })(); }")
   [[ "$at" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || return 1; set -- $at; local size=$($A shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); local w=${size%x*} h=${size#*x}; [ $3 -gt $4 ] && { local k=$w; w=$h; h=$k; }
-  $A shell input tap $(($1 + w - $3)) $(($2 + h - $4)); }
-# Taps until the next thing shows. The number of taps is reported, so a button that needs two is noticed.
-press() { for n in 1 2 3; do tap "$1"; for i in $(seq 8); do shows "$2" && { say "$1: worked at tap $n"; return 0; }; sleep 1; done; done; fail "$1 does nothing"; }
+  SPOT="$(($1 + w - $3)) $(($2 + h - $4)), page $3 x $4, screen $w x $h"; $A shell input tap $(($1 + w - $3)) $(($2 + h - $4)); }
+# Taps until the next thing shows, or until the button is gone. The number of taps is reported, so a button that needs two is noticed.
+press() { ask "addEventListener('pointerdown', e => { window.touched = [e.clientX, e.clientY, e.target.id || e.target.tagName].map(v => v.toFixed ? v.toFixed() : v).join(' '); }, true)" > /dev/null
+  for n in 1 2 3; do tap "$1"; for i in $(seq 12); do if [ "$2" = gone ]; then gone "$1"; else shows "$2"; fi && { say "$1: worked at tap $n, after about $i s"; return 0; }; sleep 1; done; done
+  fail "$1 does nothing. Last tap at $SPOT, the page felt: $(ask "window.touched + ', ratio ' + devicePixelRatio")"; }
 front() { $A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | grep -q $P; }
 shot() { $A exec-out screencap -p > $S/$1.png; }
 $A logcat -c; $A shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"
@@ -29,6 +32,6 @@ front && say "in front after the start" || fail "not in front"
 $A shell input keyevent BACK; for i in $(seq 15); do sleep 2; front || break; done; front && fail "back does not leave the walk" || say "back leaves the walk after $((i*2)) s"
 $A shell am start -n $P/.MainActivity > /dev/null; for i in $(seq 15); do sleep 2; front && break; done; front && say "comes back" || fail "does not come back"
 $A shell input keyevent HOME; sleep 8; $A shell am force-stop $P; $A shell am start -W -n $P/.MainActivity > /dev/null; wait_for "Go on where you were"; shot 4-again
-$A shell settings put system accelerometer_rotation 0; $A shell settings put system user_rotation 1; sleep 5; wait_for "Go on where you were"; shot 5-wide; tap "Go on where you were" || fail "no button to go on"; sleep 4; shows "Go on where you were" && fail "going on does nothing" || say "goes on"; shot 6-walk-again; front || fail "stopped after going on"
+$A shell settings put system accelerometer_rotation 0; $A shell settings put system user_rotation 1; sleep 5; wait_for "Go on where you were"; shot 5-wide; press "Go on where you were" gone; shot 6-walk-again; front || fail "stopped after going on"
 $A logcat -d | grep -E "FATAL EXCEPTION|chromium: .*(Uncaught|ERROR:CONSOLE)|AndroidRuntime: .*$P" | head -5 > /tmp/bad.txt; [ -s /tmp/bad.txt ] && fail "$(tr '\n' ' ' < /tmp/bad.txt)" || say "no crash and no page errors"
 say "WebView $($A shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d ' ')"; $A emu kill > /dev/null; exit $bad
