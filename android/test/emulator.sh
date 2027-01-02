@@ -8,11 +8,12 @@ $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -no-sn
 sleep 10; kill -0 $! 2> /dev/null || { fail "emulator stopped: $(grep -m1 -E 'ERROR|FATAL' /tmp/emu.log)"; exit 1; }
 A=$ANDROID_HOME/platform-tools/adb; timeout 400 $A wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { fail no boot; tail -5 /tmp/emu.log; exit 1; }
 sleep 15; $A shell settings put secure immersive_mode_confirmations confirmed; $A install "$APK" || { fail install; exit 1; }
-text() { $A shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; $A exec-out cat /sdcard/u.xml; }
+# Reading the screen fails while the page is moving. Then there is nothing to read, never the screen from before.
+text() { $A shell 'rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml > /dev/null 2>&1; cat /sdcard/u.xml 2> /dev/null'; }
 wait_for() { for i in $(seq 20); do text | grep -q "$1" && { say "shows: $1"; return 0; }; sleep 3; done; fail "does not show: $1"; text | grep -o 'text="[^"]\+"' | head -20; return 1; }
-tap() { B=$(text | grep -o "text=\"$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $B; [ -n "$4" ] && $A shell input tap $((($1+$3)/2)) $((($2+$4)/2)); }
-# A tap right after the start can miss, because the page still moves when the system bars go away. The count is reported, so a button that often needs two taps shows.
-press() { for n in 1 2 3; do sleep 4; tap "$1"; for i in 1 2 3; do text | grep -q "$2" && { say "$1: worked at tap $n"; return 0; }; sleep 2; done; done; fail "$1 does nothing"; }
+# Taps where the button is now, and waits for what it should show. The number of taps is reported, so a button that needs two shows.
+tap() { for k in $(seq 8); do B=$(text | grep -o "text=\"$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- "$1" $B; [ -n "$5" ] && { $A shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; }; set -- "$1"; sleep 1; done; return 1; }
+press() { for n in 1 2 3; do tap "$1" || continue; for i in $(seq 10); do text | grep -q "$2" && { say "$1: worked at tap $n"; return 0; }; sleep 1; done; done; fail "$1 does nothing"; }
 front() { $A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | grep -q $P; }
 shot() { $A exec-out screencap -p > $S/$1.png; }
 $A logcat -c; $A shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"
