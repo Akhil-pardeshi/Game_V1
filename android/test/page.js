@@ -8,6 +8,11 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
   await c.addInitScript(() => { window.AndroidApp = { share: t => { window.shared = t; } }; });
   const open = async () => { const p = await c.newPage(); p.setDefaultTimeout(5000); p.on('pageerror', e => er.push(e.message)); await p.goto('https://appassets.androidplatform.net/index.html'); await p.waitForTimeout(700); return p; };
   let p = await open(); const back = () => p.evaluate(() => App.back()), is = (n, v) => { out[n] = v; if (!v) er.push('FAIL ' + n); };
+  const clicks = (sel, ms, last) => p.evaluate(async ([sel, ms, last]) => { // a press without its click, as Android sends it when it is slow
+    const e = document.querySelector(sel), r = e.getBoundingClientRect(), o = { bubbles: true, pointerType: 'touch', isPrimary: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }, wait = t => new Promise(r => setTimeout(r, t)); let n = 0; const on = document.elementFromPoint(o.clientX, o.clientY), count = () => n++;
+    e.addEventListener('click', count); on.dispatchEvent(new PointerEvent('pointerdown', o)); await wait(ms); on.dispatchEvent(new PointerEvent(last, o)); await wait(600); e.removeEventListener('click', count); return n; }, [sel, ms, last]);
+  is('a slow press counts once', await clicks('#level button', 700, 'pointerup') === 1); is('a late tap counts once', await clicks('#level button', 50, 'pointerup') === 1); is('a scroll does not count', await clicks('#level button', 700, 'pointercancel') === 0);
+  await p.evaluate(() => { window.n = 0; document.querySelector('#level button').addEventListener('click', () => n++); }); await p.tap('#level button'); await p.waitForTimeout(600); is('a normal tap counts once', await p.evaluate(() => n) === 1);
   is('back on the start screen leaves', await back() === false); await p.tap('#play'); await p.waitForTimeout(600);
   for (let i = 0; i < 2; i++) { await p.evaluate(() => document.querySelector('#talk').click()); await p.waitForTimeout(500); }
   await p.tap('#map'); await p.waitForTimeout(500); await p.screenshot({ path: `/tmp/app-map-${w}.png` });

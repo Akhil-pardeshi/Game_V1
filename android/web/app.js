@@ -14,6 +14,18 @@
     if (shown($('battle'))) { if (!$('b-leave').disabled) $('b-leave').click(); return true; }
     return false;
   } };
+  // Android gives no click when a finger stays on a button for half a second, or when a slow phone is late to notice that it left. The game waits for clicks, so make up the missing one.
+  let down = null, due = 0, made = null;
+  addEventListener('pointerdown', e => { clearTimeout(due); made = null; down = e.pointerType === 'touch' && e.isPrimary ? { x: e.clientX, y: e.clientY, t: e.timeStamp, on: e.target } : null; }, true);
+  addEventListener('pointercancel', () => { down = null; }, true);
+  addEventListener('pointerup', e => {
+    const d = down, on = d?.on; down = null; if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) return;
+    due = setTimeout(() => { // a real click comes before this, and stops it
+      if (!on.isConnected || on.closest('button')?.disabled || document.elementFromPoint(d.x, d.y) !== on) return;
+      on.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: d.x, clientY: d.y })); made = on;
+    }, e.timeStamp - d.t > 350 ? 60 : 400);
+  }, true);
+  addEventListener('click', e => { if (!e.isTrusted) return; clearTimeout(due); if (made) { made = null; e.stopImmediatePropagation(); e.preventDefault(); } }, true); // the real one came after all
   addEventListener('DOMContentLoaded', () => {
     const b = document.createElement('button'); b.className = 'grey'; b.id = 'records'; b.textContent = 'Share play records'; b.style.cssText = 'width:100%;margin-top:10px';
     b.addEventListener('click', () => AndroidApp.share(records())); $('dMap').append(b);
