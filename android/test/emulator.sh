@@ -2,8 +2,10 @@
 # emulator.sh <android api> <apk>: installs the app in a fresh emulator and checks that it starts, plays, goes back and remembers the walk.
 API=$1; APK=$2; S=/tmp/shots; mkdir -p $S; T=$ANDROID_HOME/cmdline-tools/latest/bin; IMG="system-images;android-$API;google_apis;x86_64"; P=com.gamev1.dimflats; bad=0
 say() { echo "::notice title=Android $API::$*"; }; fail() { echo "::error title=Android $API::$*"; bad=1; }
+export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
 yes | $T/sdkmanager --install "$IMG" emulator platform-tools > /dev/null 2>&1; echo no | $T/avdmanager create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null
 $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emu.log 2>&1 &
+sleep 10; kill -0 $! 2> /dev/null || { fail "emulator stopped: $(grep -m1 -E 'ERROR|FATAL' /tmp/emu.log)"; exit 1; }
 A=$ANDROID_HOME/platform-tools/adb; timeout 400 $A wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { fail no boot; tail -5 /tmp/emu.log; exit 1; }
 sleep 15; $A shell settings put secure immersive_mode_confirmations confirmed; $A install "$APK" || { fail install; exit 1; }
 text() { $A shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; $A exec-out cat /sdcard/u.xml; }
